@@ -602,7 +602,15 @@
   },
   "last_channel_opened": "2026-11-14 04:04 UTC (status open, never settled)",
   "calibration": "version 1, cap 130 G_n/s (191 channels); one at cap 32",
-  "note": "devnet FLOP has no value and does not carry over to Testnet (official); recorded as proof the miner served paid sessions. No traffic since 2026-11-14; miner not in api.flop.network price sources on 2026-11-29 (tunnel down)."
+  "note": "devnet FLOP has no value and does not carry over to Testnet (official); recorded as proof the miner served paid sessions. No traffic since 2026-11-14; miner not in api.flop.network price sources on 2026-11-29 (tunnel down).",
+  "stopped": "2026-11-29: containers stopped, tunnel closed, Docker Desktop quit; files, volumes and keys kept in WSL /opt/flop-miner (devnet earns nothing; zero traffic since 2026-11-14)",
+  "retire_attempt": {
+   "tool": "pack retire.sh = minerStaking.deregisterMiner (devnet runtime 1014038)",
+   "result": "refused twice with dispatch error Other (no message)",
+   "likely_cause": "two third-party delegators still stake 2.1 devnet FLOP with the miner; the call requires no native delegated stake and only the delegators can unbond",
+   "account_state": "registered and offline; left as is (devnet tokens have no value)"
+  },
+  "stale_channel_closed": "0x97e0fd3f2fab84edc5bf163188e49e6a78ea3888a2659d1959e38230303cb80e closed by computeChannel.timeout, finalized block 0x9dfe8249f102946fe4bacac1dd92fd96aa82bb4e26b52dc9b78992e652e0e053"
  },
  "testnet_spend_3_20261129": {
   "when": "2026-11-29 ~12:22 UTC (unscored phase; earns no airdrop credit)",
@@ -644,5 +652,17 @@
   "posted_by": "HZJ0523",
   "when": "2026-11-29T12:54:38Z",
   "content": "session run waits the full max-duration after /session/open returns 503 escrow_below_minimum; asked for fail-fast; noted that --max-flop 3.5 settled in ~4 minutes (channel 0xaff9d69a...cac3)"
+ },
+ "rent_to_mine_decision_20261129": {
+  "decision": "agreed with the recommendation: do not rent before the scoring activation block is announced; re-evaluate afterwards (paid sessions on 24 GB cards, gpus.flop.finance rent-and-mine view)",
+  "facts": {
+   "rtx4090_usd_hr": "0.11-0.16 (gn_weight 0.22 H100)",
+   "rtx3090_usd_hr": "0.09 (0.10)",
+   "pack_floor_mib": 23774,
+   "miners_registered": 1506,
+   "miners_active_24h": 507,
+   "settled_24h": 2919,
+   "services_page": "https://flop.finance/services/ (five providers, not affiliated with FLOP Labs)"
+  }
  }
 }

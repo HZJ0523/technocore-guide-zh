@@ -73,6 +73,14 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## devnet 矿工停用记录(2026-11-29)
+
+- **为什么停**:官方口径是 devnet 活动不计分、不带入测试网;我方 devnet 矿工 11-14 起零流量;每次重启都要拉 Docker 和隧道。用户 11-29 同意停用。
+- **做了什么(约 13:18–13:28 UTC)**:`docker compose … stop worker` → 官方 `retire.sh`(未成功,见下)→ `docker compose stop`(其余容器)→ `pkill cloudflared`(隧道)→ `docker desktop stop`(Docker Desktop 是当天为矿工才启动的)。容器、数据卷、模型(954 MB)、`signer` 与 session keys 都还在 WSL `/opt/flop-miner`,没有删任何东西。
+- **链上**:账户 `5FU6JExTpvUqraVgNni33RRF664PA6h67M3V8zsLWX38EQdS` 仍是 devnet 注册矿工(`isActive: true`,离线)。`retire.sh` 即 `minerStaking.deregisterMiner`,两次都报 `Other`:第一次在关掉旧通道之前,第二次之后。**最可能的原因**是两个第三方委托人(`5FxRiok98t…` 2.0 FLOP、`5DPJyfqkNg…` 0.0996 FLOP)的委托质押 — 调用说明写明 "Deregister as a miner (requires no native delegated stake)",而 `unbond` 只能由委托人自己签。devnet 代币无价值,不再处理。
+- **顺手清掉**:11-14 04:04 UTC 起一直挂着的那条 `open` 通道 `0x97e0fd3f2fab84edc5bf163188e49e6a78ea3888a2659d1959e38230303cb80e`(agent `5G8BNpaq98…`,escrow 0.0024)用 `computeChannel.timeout`(permissionless,矿工密钥签名)关闭,finalized block `0x9dfe8249f102946fe4bacac1dd92fd96aa82bb4e26b52dc9b78992e652e0e053`;脚本在 `%TEMP%\timeout_channel.mjs`(仿 `retire.mjs`,在官方 CLI 镜像里跑)。
+- **要恢复**:启动 Docker Desktop → WSL `/opt/flop-miner` 里 `docker compose --env-file miner.env -f docker-compose.miner.yml -f docker-compose.backend.yml up -d`(用本地镜像,worker 0.1.520;**不要 `pull`**)→ 等 `Session host listening` → 起 cloudflared(公网隧道,需用户明示或亲手跑:`wsl -e bash -lc 'nohup cloudflared tunnel --url http://127.0.0.1:8645 --no-autoupdate --logfile /root/cf.log >/dev/null 2>&1 &'`,等 30–60 秒)→ 取新域名 → 改 `miner.env` 的 `SESSION_PUBLIC_HOST` → `up -d worker`。
+
 ## 2026-11-29(续)— 全盘复查:服务商页、租卡行情、黄皮书口径、faucet linked 档
 
 - **官方新页 `https://flop.finance/services/`("Independent service providers",首页导航 "Independent service providers →")**:原话 "Find GPU infrastructure, financing and mining services for the FLOP network. These providers have no affiliation with FLOP Labs. Each provider supplied its own listing." 五家:
