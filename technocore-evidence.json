@@ -484,7 +484,8 @@
    "transfer": "finalized",
    "balance_after": "19968679676250000000 (19.9687 FLOP)",
    "lesson": "timeout -> FAUCET_OUTCOME_UNKNOWN then 503 grant_pending; reconcile with the SAME nonce (never sign a new one) until the grant finalizes"
-  }
+  },
+  "status_20261129": "balance 16.428923210975 FLOP after a 3.5 FLOP settled spend on 2026-11-29; rolloverRequiresSpend satisfied by channel 0xaff9d69a...; next grant available on demand (unscored phase: one claim+spend cycle per week)"
  },
  "testnet_gateway_live_20261126": {
   "when": "2026-11-26T07:07:42Z (watcher confirmed on change from error|connected=False)",
@@ -581,6 +582,60 @@
    "proof": "a freshly generated unfunded sr25519 account also gets 1010 'Transaction has a bad signature' on a plain balances.transferKeepAlive -> node-wide signature rejection, not our keystore",
    "our_keystore": "unlocks fine, address 5ED4bNNK..., same keystore signed a successful forceOpen at 00:57 UTC today",
    "action": "wait for the official RPC fix; retry force spend then"
-  }
+  },
+  "resolution": "cleared by 2026-11-29 11:43 UTC: finalized lag 9 blocks, forceOpen accepted again; runtime had moved to 1014040"
+ },
+ "devnet_miner_service_history": {
+  "source": "https://explorer.devnet.flop.network/api/compute-channels?miner=5FU6JExTpvUqraVgNni33RRF664PA6h67M3V8zsLWX38EQdS (read 2026-11-29)",
+  "channels_total": 192,
+  "settled": 52,
+  "timedout": 139,
+  "miner_paid_devnet_flop": 17.399592,
+  "settled_escrow_devnet_flop": 17.575345,
+  "payer_agent": "5GsXb3TmNGixuEsbtixqHnqWr9UQJ2M8bkqBQWteNekgF98S (all 52 settled channels)",
+  "settled_per_day": {
+   "2026-11-08": 1,
+   "2026-11-09": 17,
+   "2026-11-10": 10,
+   "2026-11-11": 18,
+   "2026-11-12": 6
+  },
+  "last_channel_opened": "2026-11-14 04:04 UTC (status open, never settled)",
+  "calibration": "version 1, cap 130 G_n/s (191 channels); one at cap 32",
+  "note": "devnet FLOP has no value and does not carry over to Testnet (official); recorded as proof the miner served paid sessions. No traffic since 2026-11-14; miner not in api.flop.network price sources on 2026-11-29 (tunnel down)."
+ },
+ "testnet_spend_3_20261129": {
+  "when": "2026-11-29 ~12:22 UTC (unscored phase; earns no airdrop credit)",
+  "cmd": "E:\\flop\\spend_once.ps1 (defaults) = flop --network testnet session run --via force --miner 5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5 --endpoint https://antju2.5-am.fr --model qwen/qwen3-14b --max-duration 1200 --max-flop 3.5 --max-tokens 32",
+  "cli": "@flop-labs/cli 0.10.4 / sdk 0.13.1, runtime 1014040",
+  "channel": "0xaff9d69aecaef27fd500a95194deeab61ab18bc7667c62b1ca588c04b18ecac3",
+  "settle_tx": "0x5592ad9bdabcfdf7ed5c99589cc36d1fed7043df16d1f76bfce847a8292a8ad9",
+  "settle_block": 404730,
+  "chain_events": {
+   "Settled": [
+    "channel",
+    "minerPaid 2.975 FLOP",
+    "burned 0",
+    "aggregateGn 679",
+    "cooperative true"
+   ],
+   "ValidatorFeeAccrued": "0.49 FLOP",
+   "AuditFeeEarmarked": "0.035 FLOP"
+  },
+  "cooperative": true,
+  "verified_turns": 1,
+  "completion_tokens": "18",
+  "finish_reason": "stop",
+  "cost": "3.508436141525 FLOP (balance 19.9373593525 -> 16.428923210975): the whole 3.5 escrow is paid out (85% miner / 14% validators / 1% audit) plus the 0.0084 open fee"
+ },
+ "testnet_min_escrow_20261129": {
+  "finding": "runtime 1014040 era: a miner refuses a one-turn session whose escrow is below 3.5 FLOP",
+  "evidence": "2026-11-29 11:52 UTC, --max-flop 0.005 on antju2: /session/open -> 503 {\"error\":\"escrow_below_minimum\",\"reason\":\"registerSessionEvidence fee coverage (#163)\",\"maxTurns\":1,\"observedEscrowFlop\":\"0.0050\",\"minEscrowFlop\":\"3.5000\"}; channel 0x7865741a41db854f3e823929938692df5fd16fbfc76ab0fe9ae85788bb178534 ended TIMED_OUT_REFUNDED (fee 0.00445 lost)",
+  "why": "registerSessionEvidence costs the miner 1.3063 FLOP per call, two calls per session (flop-labs/network#163, #2012)",
+  "consequences": [
+   "spend_once.ps1 default -MaxFlop is now 3.5",
+   "a cooperative settle pays out the whole escrow, so escrow = spend = scored amount",
+   "with a 10 FLOP daily grant: at most two 3.5+ sessions a day, or one larger escrow"
+  ]
  }
 }

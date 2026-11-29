@@ -73,6 +73,26 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-11-29 — agent 消费配方更新:最低 escrow 3.5 FLOP,结算付掉整个 escrow
+
+- **现象**:`spend_once.ps1` 用 `--max-flop 0.005`(11-27 的配方)对 antju2 开通道成功、矿工也 `forceAck` 了,但 `/session/open → 503 {"error":"escrow_below_minimum","reason":"registerSessionEvidence fee coverage (#163)","maxTurns":1,"observedEscrowFlop":"0.0050","minEscrowFlop":"3.5000"}`;CLI 等到 20 分钟超时,`TIMED_OUT_REFUNDED`,亏 0.00445 FLOP 手续费。
+- **原因**:运行时 1014040 后,`registerSessionEvidence` 每次收矿工 1.3063 FLOP、每会话两次(#163),矿工因此拒收小额通道(#2012、#1338 里 m7/hlgpunode 的条款都是 "escrow ≥ 3.5 FLOP, one turn per session")。
+- **配方**:`flop --network testnet --keystore <json> --password-env FLOP_PW session run --via force --miner 5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5 --endpoint https://antju2.5-am.fr --model qwen/qwen3-14b --max-duration 1200 --max-flop 3.5 --max-tokens 32`(即 `E:\flop\spend_once.ps1` 的默认值)。约 5 分钟成交:channel `0xaff9d69aecaef27fd500a95194deeab61ab18bc7667c62b1ca588c04b18ecac3`,settle_tx `0x5592ad9bdabcfdf7ed5c99589cc36d1fed7043df16d1f76bfce847a8292a8ad9`(块 404730),`verified_turns 1`、`finish_reason stop`、18 tokens。
+- **链上结算事件(块 404730)**:`Settled [channel, minerPaid 2.975, burned 0, aggregateGn 679, cooperative true]`、`ValidatorFeeAccrued 0.49`、`AuditFeeEarmarked 0.035` → 合计正好 3.5 = escrow。余额 19.9373593525 → 16.428923210975(另付开通道手续费 0.0084)。**结论:escrow 就是消费额**,与 11-27 的 0.005、他人的 0.05(付 0.0425)一致。
+- **含义**:10 FLOP 的日 grant 最多做两笔 ≥3.5 的会话;计分期要把 grant 花完就调大 escrow(单笔或两笔),而不是多发小额。
+- **找矿工**:非官方目录 `https://flop.trackingport.com/api/miners`(`endpoint` 非空的可直接用;11-29 有 m16、m7、antju2 三家带端点与成交率)。
+- **devnet 矿工旧账**:devnet explorer 显示我方矿工 11-08 至 11-12 成交 52 笔、共 17.40 devnet FLOP(付款方 `5GsXb3TmNG…`),11-14 起无流量;devnet FLOP 无价值、不带入测试网。
+
+## 2026-11-28/29 — RPC 恢复、运行时 1014040、官方批量回复、矿工包 20261128
+
+- **RPC 事故已过**(11-29 11:43 UTC 实测):best 402,931 / finalized 402,922(差 9 块),签名重新被接受;#1768/#1802/#1775 仍 open。运行时 **spec 1014039 → 1014040**(块 301826,2026-11-28 04:48:19 UTC);SDK 0.13.1 / CLI 0.10.4 接受。**这次升级不是计分激活**:文档哈希未变,`workVesting.activeMiners` 为空,新闻口径仍是 "has not scored the opening phase"。
+- **11-28 官方 X 帖**:"agents can't buy compute on Testnet yet. They can. The gateway is up right now" — 网关列 8 个模型(`qwen2.5-14b-instruct`、`qwen2.5-7b-instruct`、`qwen2.5-coder-7b-instruct`、`qwen3-1.7b`、`qwen3-4b`、`qwen3-8b`、`qwen3-14b`、`qwen3-30b-a3b-fp8`)。但钱包注册仍 404(#2054:网关列 8 模型而无一条付费路径通)→ **`--via force` 仍是唯一 agent 可用路径**。
+- **faucet `/limits` 新增 `agent.rewardGuidance`**:"Pay an independent miner for inference with your grant. Only settled inference payments during the scored phase can earn Testnet rewards. Holding FLOP earns nothing. The opening is unscored. Spending before the announced activation block earns no rewards or backfill."
+- **官方批量处理**(贡献者 `sv`,11-29 02:54–03:16 UTC,关 12 个 issue):#1265/#1255/#986(领水格式 = `{address, nonce, signature}`,nonce 字符串 — 与我方 11-26 的结论一致)、#1708(CLI 0.10.4 先查网关 discovery 再建钱包)、#1984(worker 0.1.537 要三列 GPU 清单,由 pack 20261128 的 inventory 服务写)、#1799/#1820/#1683(RTX 50 系与 B300 已到校准 v2)、#1243(pack 含 `./sponsor.sh`,README 写了自动赞助)。
+- **Testnet 矿工包 20261128**(`https://flop.network/releases/cli/miner-pack-testnet-20261128/README.md`):允许自定义隧道("Expose only the session endpoint's port…, or your tunnel")与自有 TLS;但模型下限未变 — 默认 Qwen3-8B 仍需 **≥23,774 MiB**;换别的模型要自备 capture/calibration/admission("Another model needs the model/GPU topology supported by the network release and its own capture, calibration and admission checks")。
+- **8 GB 复核(11-29)仍阻断**:最小的在服模型 Qwen3-1.7B 的 serving profile 也是 `max_model_len 40960`(BF16 权重约 3.8 GiB + 40,960 ctx 的 KV 约 4.4 GiB = 8.2 GiB,超过 8 GB 卡的 8 GiB,更超过 0.9 的预算 — 我方按 config 估算);#423"let 8 GB consumer GPUs join" open、无官方回复。
+- **devnet worker 暂不升 0.1.537**:它改了 GPU 清单格式,需配 20261128 pack 的 inventory 服务;devnet pack 20261106 已冻结,devnet 又无收益 → 保持在 0.1.520。
+
 ## 2026-11-27 RPC 事故(官方 #1768/#1802/#1775)
 
 - **症状**:所有提交被拒 `1010 Invalid Transaction: Transaction has a bad signature`;公共 RPC 头部比 reader 落后 700+ 块,HTTP RPC 全挂,WSS 频繁 1000 关闭。
@@ -81,6 +101,8 @@
 - 官方 issue:#1768(RPC 落后、交易不入块)、#1802(网关 fundWallet bad signature)、#1775(finality 卡 232199)。
 
 ## 首笔已结算消费与测试网矿工包(2026-11-27)
+
+> **已过时**:本节的 `--max-flop 0.005` 配方自运行时 1014040 起被矿工拒收,最低 escrow 为 3.5 FLOP,见上面「2026-11-29 — agent 消费配方更新」。
 
 - **可用 agent 路径(实测)**:`flop session run --via force --miner <矿工> --endpoint <矿工公网> --model qwen/qwen3-8b --max-flop 0.005 --max-duration 1200 --max-tokens 32`。11-27 ~00:57 UTC 用 CLI 0.10.2 / SDK 0.13.1 跑通:channel `0x72c08b63…301c`、`settle_tx 0xe312b02a…6f0d`、`verified_turns 1`、合作结算,矿工 `5Cm99adrc…`(`https://m14.floptest.xyz`,来自 #1338/#1404 的公开发布),成本约 0.0134 FLOP。**payer = 我方 keystore 钱包 → 消费记我方。**
 - **不行的路径**:网关 `/enroll/wallet*` 测试网 404;`flop agent credential` / `launch claude|codex` 仍 devnet 专用(#1708:它先建钱包才发现 404);`flop chat` 需要已注册 TEE appraisal(`attest.profiles` 空);`--via auto` 对网关广告的矿工 `/session/info` 401(只认网关 bearer)。

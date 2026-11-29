@@ -1,11 +1,16 @@
-# One small settled testnet spend with the stored keystore password (DPAPI blob).
+# One settled testnet spend with the stored keystore password (DPAPI blob).
 # Used to satisfy the faucet's rolloverRequiresSpend gate and to rehearse the
 # scored-phase path. Independent miner; never our own.
+# Since runtime 1014040 a miner refuses an escrow below 3.5 FLOP for a one-turn
+# session (HTTP 503 escrow_below_minimum: registerSessionEvidence costs the miner
+# ~1.31 FLOP per call, #163), and a cooperative settle pays out the whole escrow
+# (observed: minerPaid = 0.85 x escrow). So -MaxFlop is what the session costs.
+# Defaults are the miner that welcomed outside buyers in flop-labs/network#1338.
 param(
-    [string]$Miner = '5Cm99adrc7guxVoT6YnC7LxUmmVgPamRsw9nVifRA9NUwDmd',
-    [string]$Endpoint = 'https://m14.floptest.xyz',
-    [string]$Model = 'qwen/qwen3-8b',
-    [string]$MaxFlop = '0.005',
+    [string]$Miner = '5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5',
+    [string]$Endpoint = 'https://antju2.5-am.fr',
+    [string]$Model = 'qwen/qwen3-14b',
+    [string]$MaxFlop = '3.5',
     [int]$MaxTokens = 32
 )
 
