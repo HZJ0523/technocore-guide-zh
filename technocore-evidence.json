@@ -637,5 +637,12 @@
    "a cooperative settle pays out the whole escrow, so escrow = spend = scored amount",
    "with a 10 FLOP daily grant: at most two 3.5+ sessions a day, or one larger escrow"
   ]
+ },
+ "github_feedback_20261129": {
+  "issue": "flop-labs/network#1338",
+  "url": "https://github.com/flop-labs/network/issues/1338#issuecomment-7256150836",
+  "posted_by": "HZJ0523",
+  "when": "2026-11-29T12:54:38Z",
+  "content": "session run waits the full max-duration after /session/open returns 503 escrow_below_minimum; asked for fail-fast; noted that --max-flop 3.5 settled in ~4 minutes (channel 0xaff9d69a...cac3)"
  }
 }
