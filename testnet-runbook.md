@@ -73,6 +73,34 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-11-29(续)— 全盘复查:服务商页、租卡行情、黄皮书口径、faucet linked 档
+
+- **官方新页 `https://flop.finance/services/`("Independent service providers",首页导航 "Independent service providers →")**:原话 "Find GPU infrastructure, financing and mining services for the FLOP network. These providers have no affiliation with FLOP Labs. Each provider supplied its own listing." 五家:
+    - Luganodes — "runs GPU compute nodes on FLOP and validators"(B300 / H200 / H100 / RTX 6000 集群;北美、欧洲、亚洲)
+    - Surf AI(asksurf.ai)— 研究工具 + 北美八卡 InfiniBand 节点(HGX B300)
+    - Silicore — GPU 采购融资(H100 / H200 / B200 / B300)
+    - **FlipFlop(flipflop.finance)— "Dedicated FLOP mining pool":"You hold FLOP mining exposure without operating any hardware." 客户是机构与"租算力"的买家(H100 / H200 / B200;亚洲、北美)**
+    - Telnyx — 年租裸金属 GPU 节点(HGX B300 八卡)
+  → 没有硬件也能挖测试网:自己租卡,或买托管。价格都要联系对方;第三方,与官方无关。
+- **官方租卡行情 `https://gpus.flop.finance`**("Rentable GPU market monitor":Rental capacity · price floors · API margins;有 "Rent & mine" 页签;原始数据 `GET /api/snapshot.csv`,11-29 12:53 UTC 快照,41 家 provider、1,558 行):
+
+    | GPU | 最低价(USD/时) | 月(×730) | `gn_weight`(H100 = 1) |
+    |---|---|---|---|
+    | RTX 3090 24G | 0.09(salad)/0.104(clore) | ≈$66–76 | 0.10 |
+    | RTX 4090 24G | 0.11(nosana)/0.16(salad) | ≈$80–117 | 0.22 |
+    | A100 40G | 0.21(clore) | ≈$152 | 0.30 |
+    | RTX 5090 32G | 0.25(salad) | ≈$183 | 0.32 |
+    | L40S 48G | 0.83(clore) | ≈$608 | 0.26 |
+    | H100 | 2.94(yotta) | ≈$2,146 | 1.00 |
+
+  矿工包的门槛是 ≥23,774 MiB,所以 3090 / 4090(24,576 MiB)刚好够。**没验证的**:需求怎么分到 1,506 个矿工头上、小卡能否分到付费会话、FLOP 的美元价值。矿工现状不利:每会话自付约 2.63 FLOP 证据费(#163),费用余额只有一次性的运营赠金且无正规补充(#175,#2012)。
+- **黄皮书 R8.4 原文**:"A faucet grant, sponsored bond, or transferred balance MUST NOT by itself create an allocation right; held Era-T balance and stake size MUST NOT be scoring terms. Agent scoring MUST derive from settled compute-channel spend and Miner scoring from PoI-verified effective-FLOP served; completed job count and active days MUST NOT be scoring terms. A fraud-flagged account MUST receive zero allocation…"。**E.40 旁注**:agent 腿的记账单位(owner account / delegate key / registered agent identity)与计费口径("escrow-settled reserved value or work-settled Σ G_n over co-signed, TOPLOC-carrying turns")都未批准(blocking #1350、#1351)。→ 计分期把两种口径都做满:escrow 拉满 + 大模型长输出。
+- **链上 `pallet_agentIdentity`**(文档零提及):11-29 有 540 个 agent(did 格式 `did:flop:agent:0x…`,owner 账户,样例押金 12.5 FLOP,status Pending),调用有 `registerAgent` / `depositStake` / `setLicense` 等。黄皮书把"registered agent identity"列为可能的记账单位,但未批准 → 不注册,等 E.40。
+- **faucet 的 `linked` 档**(`agent-onboarding` 原话):"Self and BrightID use the same linked tier: a 500-FLOP base grant, up to 2,000 FLOP per grant, a 2,000-FLOP rolling seven-day cap and a 24-hour cooldown. Identity limits apply across wallets using the same provider identity; identities from different providers are not automatically deduplicated… Self and BrightID do not add a multiplier." 测试网 `/limits` 里 `linked` 参数相同,但没有申领路径(`/v1/testnet/claims`、`/fund` 等都 404;官方 Agent Guide:"The legacy `POST /fund` and signed GET paths are closed on Testnet, and claims in the TechnoCore room `flop-testnet-faucet` are not open yet")。→ 开放后日产能从 10 FLOP 到约 285 FLOP。
+- **网关无 key 路径**:`POST /v1/chat/completions` → `402 payment_required`,"Direct public payment-proof settlement is not enabled. Use a funded FLOP API key.";`/v1` discovery 里没有 `wallet_enrollment`。CLI 0.10.4 的 `session run --help` 明写:"`--max-flop <N>` Channel escrow in FLOP; cooperative close pays the miner all of it"。
+- **Technocore 领水房间**:`flop-testnet-faucet` 仍每几秒一条 `!faucet request`(seq 1,501,823+),房间通道未开放,不要走。
+- **链上规模**(13:00 UTC):矿工 1,506(全部 active)、验证者 46 注册 + 2 排队 / 44 在岗(首批 50 席基本占满)、通道 41.5k。
+
 ## 2026-11-29 — agent 消费配方更新:最低 escrow 3.5 FLOP,结算付掉整个 escrow
 
 - **现象**:`spend_once.ps1` 用 `--max-flop 0.005`(11-27 的配方)对 antju2 开通道成功、矿工也 `forceAck` 了,但 `/session/open → 503 {"error":"escrow_below_minimum","reason":"registerSessionEvidence fee coverage (#163)","maxTurns":1,"observedEscrowFlop":"0.0050","minEscrowFlop":"3.5000"}`;CLI 等到 20 分钟超时,`TIMED_OUT_REFUNDED`,亏 0.00445 FLOP 手续费。
