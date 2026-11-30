@@ -73,6 +73,17 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-11-30 — faucet agent 档变动、CLI 的 turn 版本、24 GB 卡跑不起默认模型
+
+- **faucet `agent` 档变了**(`/limits`,11-30 01:42 UTC):`grantFlop: 1`、`refillFlop: 10`、`rolling24HourCapFlop: 10`、`cooldownSeconds: 86400`、`rolloverRequiresSpend: true`。11-29 12:59 UTC 我读到的还是 `grantFlop: 10`(无 `refillFlop`);#2114 在 11-29 21:03 UTC 首次报告 `grantFlop: 1`。**含义没有文档**:Agent Guide 的 "Get Testnet FLOP" 仍写 "10 FLOP per wallet in a rolling 24 hours";SDK 0.13.1 的 `faucet.js` 与 CLI 0.10.4 都没有 `refill` 逻辑。两种可能:新钱包首付 1 再补 10,或"补足到 10 FLOP、最少 1"。对计分期的影响取决于哪种:若是"补足到 10",钱包里攒着余额再去领只会拿到 1 → **先花后领**。
+- **faucet 同日不稳**:`/health` 多次无响应(或非 JSON),`/limits` 显示 `pendingGrants: 400`、签名账户余额 66,808,228 FLOP;提交领水回 `503 indexer_unavailable`,再对账回 `FAUCET_UNAVAILABLE`;CLI 0.10.4 的 5 秒预检会先超时(#2117:有人 107 次同 nonce 提交都是 502)。
+- **我方 02:07 UTC 提交了一笔领水,nonce `1796004425202`,结果未知** → 后续只用这个 nonce 对账(`flop_faucet_claim.ps1 -Nonce 1796004425202`),拿到最终结果前不签新 nonce。重试脚本:`FLOP_MAX_TRIES=24 FLOP_SHORT_WAIT=120 FLOP_LONG_WAIT=1500 bash "$TEMP/faucet_claim_retry.sh"`(有 nonce 就每 2 分钟对账,没有就每 25 分钟重试;遇 429/401 停)。
+- **CLI 的 `--prompt` 发的是 `flop.chat-turn.v1`**(#2103 的实测 + SDK 0.13.1 源码 `direct-session.js`:不传 `chat` 就构造 v1):不套模型的 chat 模板,模型只是接着提示词往下写,通常写到 `--max-tokens` 才停。我们 11-27 与 11-29 收到的 "OK. I will proceed with the task." 就是这个。正经回答要用 SDK:`chat: { version: 'flop.chat-turn.v2', model, messages, max_tokens }`,读结果用 `computeChannel.renderDirectChat(receipt, chat).content`。
+- **`--max-duration` 保持 1200**:#1987 实测 120 秒的 force 会话结算报 `AttestationStale`(DA 提交要 40 多秒),1200 秒的合作结算成功。
+- **最低 escrow 是各矿工自己设的**:#2102 统计 29 日仍有 381 条 0.005–0.0053 FLOP 的通道在 38 个矿工成交;欢迎外部买家的那几家(m7、m16、antju2、hlgpunode)要 ≥3.5。
+- **24 GB 卡跑不了官方包的默认模型**(#2118):RTX 3090 上后端加载 15.27 GiB 权重后,约 4.7 GiB 的非 KV 开销让 KV cache 只剩 1.62 GiB,而 40,960 ctx 需要 5.62 GiB;官方的 23,774 MiB 门槛 = (15.27 + 5.62)/0.9,没算这部分开销。可行的替代:32–48 GB 卡跑 Qwen3-8B,或 24 GB 卡改跑 Qwen3-4B(#1987 的 4090 矿工,校准 v2、79,048 GFLOP/s)。
+- **公共 RPC 不保留旧区块体**:`chain_getBlock` 只有最近约一两百块能取到 extrinsic,再往前的调用直接失败(静默)。回扫历史 faucet 转账不可行,只能实时订阅事件。
+
 ## devnet 矿工停用记录(2026-11-29)
 
 - **为什么停**:官方口径是 devnet 活动不计分、不带入测试网;我方 devnet 矿工 11-14 起零流量;每次重启都要拉 Docker 和隧道。用户 11-29 同意停用。

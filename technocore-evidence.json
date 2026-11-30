@@ -485,7 +485,14 @@
    "balance_after": "19968679676250000000 (19.9687 FLOP)",
    "lesson": "timeout -> FAUCET_OUTCOME_UNKNOWN then 503 grant_pending; reconcile with the SAME nonce (never sign a new one) until the grant finalizes"
   },
-  "status_20261129": "balance 16.428923210975 FLOP after a 3.5 FLOP settled spend on 2026-11-29; rolloverRequiresSpend satisfied by channel 0xaff9d69a...; next grant available on demand (unscored phase: one claim+spend cycle per week)"
+  "status_20261129": "balance 16.428923210975 FLOP after a 3.5 FLOP settled spend on 2026-11-29; rolloverRequiresSpend satisfied by channel 0xaff9d69a...; next grant available on demand (unscored phase: one claim+spend cycle per week)",
+  "claim_20261130": {
+   "nonce": "1796004425202",
+   "started": "2026-11-30T02:07:06Z",
+   "state": "outcome unknown at first submit (503 indexer_unavailable), then FAUCET_UNAVAILABLE on reconcile",
+   "rule": "reconcile only with this nonce until a final result; never sign a new nonce before that",
+   "context": "faucet agent block changed after 2026-11-29 21:00 UTC: grantFlop 10 -> 1, new field refillFlop 10 (meaning not documented; #2114); faucet degraded: health endpoint failing, pendingGrants 400, CLI preflight timeouts (#2117)"
+  }
  },
  "testnet_gateway_live_20261126": {
   "when": "2026-11-26T07:07:42Z (watcher confirmed on change from error|connected=False)",
