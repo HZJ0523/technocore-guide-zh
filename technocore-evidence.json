@@ -499,7 +499,8 @@
     "status": "included"
    },
    "balance_after_flop": 26.4289,
-   "rule_learned": "/limits agent.grantFlop 1 is the first grant for a new wallet; refillFlop 10 applies to later grants (observed fresh wallets receiving 1 with balance 1 and nonce 0; our wallet with history received 10 while holding 16.43)"
+   "rule_learned": "/limits agent.grantFlop 1 is the first grant for a new wallet; refillFlop 10 applies to later grants (observed fresh wallets receiving 1 with balance 1 and nonce 0; our wallet with history received 10 while holding 16.43)",
+   "rule_evidence": "read-only observer on finalized blocks, 2026-11-30 ~04:40-04:48 UTC (8 min): 5,400 grants to 5,400 distinct recipients; 5,395 of 1 FLOP went to wallets that had never sent a transaction (nonce 0, balance after under 2); 5 of 10 FLOP went to wallets with history (nonce 4-46, balance after 11.8-39.7)"
   },
   "status_20261130": "balance 26.4289 FLOP after the third grant on 2026-11-30; IP cooldown until about 2026-12-01 04:52 UTC; next grant needs a finalized spend of this one"
  },
@@ -706,5 +707,10 @@
   "finish_reason": "stop",
   "cost": "3.508436141525 FLOP (balance 26.428923210975 -> 22.920487069450); the whole 3.5 escrow paid out plus the open fee",
   "finding": "--max-tokens 2048 did not change the output: the model stops after 18 tokens (679 G_n, the same as the 32-token run on 2026-11-29). G_n per token is about 28 for Qwen3-14B; longer work needs a prompt that elicits a long answer."
+ },
+ "testnet_faucet_load_20261130": {
+  "observed": "about 5,400 brand-new wallets received their first 1 FLOP grant in 8 minutes on 2026-11-30",
+  "effect": "faucet slow and unstable (503 indexer_unavailable, faucet_busy, signing_held; 400 pending grants; official CLI five-second preflight times out)",
+  "note": "we use one wallet only; the testnet rules merge wallets under common control and flag manufactured activity"
  }
 }
