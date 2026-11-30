@@ -66,7 +66,9 @@ done
 echo "armed $(date -u +%H:%M:%S) UTC baseline: faucet_steady=$steady faucet_config=${base[fcfg]:-?} gateway=${base[gwh]:-?} models=${base[gwm]:-?} guide=${base[guide]:-?} miner_t=${base[miner_t]:-?} releases=${base[releases]:-?}"
 for i in $(seq 1 "$MAX"); do
   for s in $srcs; do n=${s%%|*}; u=${s#*|}; h=$(pagehash "$u"); [ -z "$h" ] && continue; [ "$h" != "${base[$n]}" ] && { confirmed "$n" "pagehash $u" "${base[$n]}" && exit 0; }; done
-  confirmed faucet_config faucet_config "${base[fcfg]}" && exit 0
+  # The faucet can be unreachable at start; adopt the first good config read as the baseline.
+  if [ -z "${base[fcfg]:-}" ]; then c=$(faucet_config); [ -n "$c" ] && base[fcfg]=$c
+  else confirmed faucet_config faucet_config "${base[fcfg]}" && exit 0; fi
   faucet_changed && exit 0
   [ -z "$FLOP_IGNORE_GW_HEALTH" ] && { confirmed gateway_health gw_health "${base[gwh]}" && exit 0; }
   [ -z "$FLOP_IGNORE_GW_MODELS" ] && { confirmed gateway_models gw_models "${base[gwm]}" && exit 0; }
