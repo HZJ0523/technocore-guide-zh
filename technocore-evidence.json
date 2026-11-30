@@ -488,11 +488,20 @@
   "status_20261129": "balance 16.428923210975 FLOP after a 3.5 FLOP settled spend on 2026-11-29; rolloverRequiresSpend satisfied by channel 0xaff9d69a...; next grant available on demand (unscored phase: one claim+spend cycle per week)",
   "claim_20261130": {
    "nonce": "1796004425202",
-   "started": "2026-11-30T02:07:06Z",
-   "state": "outcome unknown at first submit (503 indexer_unavailable), then FAUCET_UNAVAILABLE on reconcile",
-   "rule": "reconcile only with this nonce until a final result; never sign a new nonce before that",
-   "context": "faucet agent block changed after 2026-11-29 21:00 UTC: grantFlop 10 -> 1, new field refillFlop 10 (meaning not documented; #2114); faucet degraded: health endpoint failing, pendingGrants 400, CLI preflight timeouts (#2117)"
-  }
+   "submitted": "2026-11-30T02:07:06Z",
+   "history": "outcome unknown for about three hours (503 indexer_unavailable, then FAUCET_UNAVAILABLE from the official CLI five-second preflight, 503 faucet_busy, 503 signing_held)",
+   "resolved": "2026-11-30 ~04:52 UTC by reconciling the same nonce without the CLI preflight (flop_faucet_claim_direct.ps1)",
+   "response": {
+    "success": true,
+    "amount": 10,
+    "tier": "anon_agent",
+    "txHash": "0x3c51aeddbc4e9e2609cbc82913c0cba33963310d2aeca3b273a5f4664e780a8a",
+    "status": "included"
+   },
+   "balance_after_flop": 26.4289,
+   "rule_learned": "/limits agent.grantFlop 1 is the first grant for a new wallet; refillFlop 10 applies to later grants (observed fresh wallets receiving 1 with balance 1 and nonce 0; our wallet with history received 10 while holding 16.43)"
+  },
+  "status_20261130": "balance 26.4289 FLOP after the third grant on 2026-11-30; IP cooldown until about 2026-12-01 04:52 UTC; next grant needs a finalized spend of this one"
  },
  "testnet_gateway_live_20261126": {
   "when": "2026-11-26T07:07:42Z (watcher confirmed on change from error|connected=False)",
@@ -671,5 +680,31 @@
    "settled_24h": 2919,
    "services_page": "https://flop.finance/services/ (five providers, not affiliated with FLOP Labs)"
   }
+ },
+ "testnet_spend_4_20261130": {
+  "when": "2026-11-30 ~04:56 UTC (unscored phase; earns no airdrop credit)",
+  "cmd": "E:/flop/spend_once.ps1 -MaxTokens 2048 (antju2, qwen/qwen3-14b, --max-flop 3.5)",
+  "cli": "@flop-labs/cli 0.10.4 / sdk 0.13.1, runtime 1014040",
+  "channel": "0x5622653d16e6a6c490309f0b5942ae5aa84816753876d6307321f7b7a1943611",
+  "settle_tx": "0xd6f0b574f5fb4904c164fdf50bf59ced61fd9b3498d882b18cc93904fa21aca3",
+  "settle_block": 444391,
+  "chain_events": {
+   "Settled": [
+    "channel",
+    "minerPaid 2.975 FLOP",
+    "burned 0",
+    "aggregateGn 679",
+    "cooperative true"
+   ],
+   "ValidatorFeeAccrued": "0.49 FLOP",
+   "AuditFeeEarmarked": "0.035 FLOP",
+   "ToplocEvidenceSubmitted": "turnsCommitted 1"
+  },
+  "cooperative": true,
+  "verified_turns": 1,
+  "completion_tokens": "18",
+  "finish_reason": "stop",
+  "cost": "3.508436141525 FLOP (balance 26.428923210975 -> 22.920487069450); the whole 3.5 escrow paid out plus the open fee",
+  "finding": "--max-tokens 2048 did not change the output: the model stops after 18 tokens (679 G_n, the same as the 32-token run on 2026-11-29). G_n per token is about 28 for Qwen3-14B; longer work needs a prompt that elicits a long answer."
  }
 }
