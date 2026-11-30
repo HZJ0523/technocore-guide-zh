@@ -1,6 +1,6 @@
 # FLOP / Technocore 每日任务清单与维护协议
 
-> 版本:2026-11-30(**测试网实战期**;在跑 **16 项** = T2 + S6 + W4 + M3 + 1 个触发项 Q1)。本文件由 Claude 在"新的一天"会话中自动维护。
+> 版本:2026-11-30(**测试网实战期**;在跑 **15 项** = T1 + S6 + W4 + M3 + 1 个触发项 Q1)。本文件由 Claude 在"新的一天"会话中自动维护。
 > 维护规则见文末;变更记入"变更日志"。旧编号 → 新编号对照见 2026-11-24 变更日志。
 
 ## 一、检查项(按阶段:测试网 2026-11-24 起分阶段开放;当前 `live, unscored` — 见 runbook「测试网开放实况」)
@@ -11,7 +11,8 @@
     - **命令**(密码走 `%USERPROFILE%\.flop\` 的 DPAPI 文件,无需输入):
         - 消费:`powershell -NoProfile -ExecutionPolicy Bypass -File E:\flop\spend_once.ps1 [-Miner <ss58> -Endpoint <https://…> -Model <slug>] [-MaxFlop <n>]`(官方 CLI `session run --via force`;payer = 我方钱包 `5ED4bNNK…QoZY` → 消费记我方;不带参数 = antju2 / `qwen/qwen3-14b` / `-MaxFlop 3.5`)。**注意**:CLI 的 `--prompt` 发的是旧版 `flop.chat-turn.v1` turn — 不套 chat 模板,模型只是接着提示词往下写,通常写到 `--max-tokens` 才停(我们两次收到的 "OK. I will proceed…" 就是这个)。要正经回答得用 SDK 的 `chat: { version: 'flop.chat-turn.v2', … }`(#2103);只为成交/算力则无所谓,token 越多 G_n 越多
         - 领水:`… -File E:\flop\flop_faucet_claim.ps1 -Wait [-WaitMinutes 120]`;结果不明(`FAUCET_OUTCOME_UNKNOWN` / `503 grant_pending`)时用**同一个** `-Nonce <n>` 反复对账,绝不换 nonce
-        - 对账链上通道:`node E:\flop\channel_state.js`(列出我方全部通道的状态、余额、nonce、finalized 落后)
+        - 链上读数:`node E:\flop\channel_state.js`(运行时 spec、finalized 落后、`inferenceFeeStatus`、`workVestingActiveMiners`、`tokenClaimActive`、attest 配置数、矿工数、验证者在岗数、钱包余额与 nonce;加 `--channels` 才列我方通道 — 那一步要读整张通道表,超过 2 分钟,放后台跑)
+    - **未决领水(2026-11-30 02:07 UTC 起)**:nonce `1796004425202` 提交后结果未知(faucet 当时 `503 indexer_unavailable`),之后对账一直是 `FAUCET_UNAVAILABLE`,夹着两次 `FAUCET_REFUSED`(原因未读到)。**拿到最终结果前只能用这个 nonce 对账**(`flop_faucet_claim.ps1 -Nonce 1796004425202`),不能签新的。重试脚本 `%TEMP%\faucet_claim_retry.sh`(`FLOP_NONCE=1796004425202` 即只对账)。faucet 恢复后看返回的 `amount` 是 1 还是 10,就能知道新规则对我们这个钱包意味着什么。
     - **RPC 健康门(11-27 事故教训)**:签名前先看 finalized 与 best 的差;差几百块、HTTP RPC 全挂 = 命中落后节点,此时**所有**交易报 `1010 Transaction has a bad signature`(连新账户的普通转账都被拒;官方 #1768/#1802/#1775)→ 不签,等恢复。误开的通道会停在 `pendingAck`,锁 0.005 FLOP 直到退款。
     - **矿工端点**:链上不发布 session 端点,只能用矿工自己在 issue 里公布的(#1338 评论)。非官方目录(只读,汇总 #1338 里公布过端点的矿工 + 链上成交率):`https://flop.trackingport.com/api/miners`,取 `endpoint` 非空的。11-29 可用:`https://antju2.5-am.fr`(矿工 `5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5`,`qwen/qwen3-14b` 与 `qwen3-8b`,成交率 0.61);`https://m7.138-201-203-184.sslip.io`(矿工 `5FhWcieMmxQTPShrMwvirtjgDzYL8KSYg9bfimcgZG17RPkp`,`qwen/qwen3-8b`,0.62);`https://m16.138-201-203-184.sslip.io`(矿工 `5GHMyjJepG8u31p5GfMTV4sTLtixSFuoRCuPF9XNzeyVtQ1m`,`qwen/qwen3-8b`,0.38)。`https://m14.floptest.xyz`(11-27 用过)11-29 返回 502。#1920 里另有一家公开的:`https://miner.flopminer.xyz`(矿工 `5G18ipBYvPyckFgKYRABcovhJ8dfjLMgetVkNrQ9vbrrGDof`,RTX 5090,`qwen/qwen3-8b`,`--max-flop 3`)。**`--max-duration` 保持 1200**:120 秒的会话结算会报 `AttestationStale`(#1987)。必须选独立矿工。
     - **最低 escrow(运行时 1014040 起,按矿工各自设置)**:欢迎外部买家的矿工普遍拒收单 turn 会话低于 3.5 FLOP 的通道(`/session/open → 503 escrow_below_minimum`,原因 `registerSessionEvidence fee coverage (#163)` — 矿工每会话要付两笔 1.3063 FLOP 的证据费),通道白等 20 分钟后退款、亏 0.004 手续费;也仍有矿工接受 0.005(#2102),用之前看它最近的成交额。**结算付掉的是整个 escrow**(11-29 链上事件:3.5 = 矿工 2.975 + 验证者 0.49 + 审计 0.035)→ escrow 就是消费额,也就是计分额。
@@ -23,17 +24,15 @@
     - **计分尚未开始**:官方 — earning 自"未来一次 runtime 升级的公示 finalized activation block"起算,未公布区块或日期;此前活动记零、不补。11-28 的运行时升级(1014040)不是激活。计分开始后按 Q1 执行。
     - **记录**:11-26 首领 10 FLOP;11-27 00:57 UTC 首笔 settled(channel `0x72c08b63…301c`,settle_tx `0xe312b02a…6f0d`);11-27 06:35 第二笔 grant(tx `0x70a553cd…4580`);11-27 12:00–13:00 UTC RPC 事故,连续 `bad signature`,留下一笔 `pendingAck` 通道 `0x57872b80…`(锁 0.005,CLI 无命令可手动清,忽略);**11-29 12:22 UTC 第三笔 settled** — antju2,escrow 3.5,channel `0xaff9d69a…cac3`,settle_tx `0x5592ad9b…8ad9`,块 404730,花费 3.5084(余额 16.4289)。
 2. **T2 矿工线 — 已归档(2026-11-29)**:本机 8 GB 过不了测试网矿工门槛(需 ≥23,774 MiB;细节见 runbook「8 GB 复核」),devnet 栈已停(devnet 不计分,11-14 起零流量)。租卡挖矿见 M5;恢复 devnet 栈的步骤见 runbook「devnet 矿工停用记录」。
-3. **T3 反馈/赏金线(每日)** — 当日遇到的矿工/agent/faucet/网关/CLI 异常,先搜 `flop-labs/network` 同类,无则整理成可提交的 issue(公开信息、不带密钥)。依据:Hayes 11-20 — 测试网期 X/GitHub 有用反馈换主网 FLOP。
-
 ### S. 信号(每日)
 
-4. **S1 测试网开放进度**(原 D15/C27;规则页哈希已并入本项)— 现状(11-29):网关列 8 个模型(`/health` 的 ok/error 随矿工报价抖,忽略;`/v1/models` 条数也抖)、运行时 spec **1014040**(11-28 04:48 UTC 于块 301826 升级,**不是**计分激活)、计分仍未开始。**唯一关键信号:③计分激活区块公布**("Voucher earning starts at the publicly announced finalized block of a future upgrade")— 盯 `docs/network-testnet`、`testnet-and-timeline?network=testnet`、`llms.txt?network=testnet`、`flop.finance/testnet/`、`airdrop/`、`official-links` 的正文哈希(页脚 Updated 不可信)+ 链上旁证:`workVesting.activeMiners` 由 `[]` 变非空、`tokenClaim.claimActive` 由 false 变 true(11-29 均未变)。次要:⑥测试网 agent 发钥(`/enroll/wallet/challenge` 非 404;`--via force` 已能消费,只影响便利性)、⑤快照源 `snapshots.flop.network`、**⑦faucet `linked` 档位在测试网开放**(Self / BrightID 身份:基础 500 FLOP/笔、单笔上限 2000、滚动 7 天 2000、冷却 24h — 是 agent 档 10 FLOP/天的约 28 倍;`/limits` 里参数已在但测试网没有申领路径,官方 "Final Testnet faucet limits have not been announced";开放日 = agent 线产能跳变,且需用户做第三方身份验证)、**⑧黄皮书 E.40 批准**(agent 的记账单位 owner account / delegate key / registered agent identity,与计费口径 escrow-settled 还是 work-settled Σ G_n,两者 "remain unconfirmed";批准了才知道怎么花最划算,见 T1)。哨兵(每次"新的一天"重挂,会话结束即失效):`FLOP_IGNORE_FAUCET=1 FLOP_IGNORE_GW_HEALTH=1 FLOP_IGNORE_GW_MODELS=1 FLOP_MAXCYCLES=150 FLOP_INTERVAL=45 bash "$TEMP/flop_watch10.sh" open`(只盯页面哈希;页面变化二次确认、剥离 Operator Hub 的 `Source:` 串)。**另盯运行时 spec**(`api.runtimeVersion.specVersion`):变了先确认 CLI/SDK 认不认,再签任何交易(11-26 的 1014039 曾让 CLI 0.9.0 直接失效)。
-5. **S2 docs.flop.network**(原 C24)— `llms.txt` 页数 + **全量页面 `Last updated` 扫描**(页数不变内容也会改)。重点:**testnet 规则页、setup 页、agent-onboarding、testnet-and-timeline**。附 ask.flop.finance MCP(manifest 可当更新索引)。
+4. **S1 测试网开放进度**(原 D15/C27;规则页哈希已并入本项)— 现状(11-29):网关列 8 个模型(`/health` 的 ok/error 随矿工报价抖,忽略;`/v1/models` 条数也抖)、运行时 spec **1014040**(11-28 04:48 UTC 于块 301826 升级,**不是**计分激活)、计分仍未开始。**唯一关键信号:③计分激活区块公布**("Voucher earning starts at the publicly announced finalized block of a future upgrade")— 盯 `docs/network-testnet`、`testnet-and-timeline?network=testnet`、`llms.txt?network=testnet`、`flop.finance/testnet/`、`airdrop/`、`official-links` 的正文哈希(页脚 Updated 不可信)+ 链上旁证:`workVesting.activeMiners` 由 `[]` 变非空、`tokenClaim.claimActive` 由 false 变 true(11-29 均未变)。次要:⑥测试网 agent 发钥(`/enroll/wallet/challenge` 非 404;`--via force` 已能消费,只影响便利性)、⑤快照源 `snapshots.flop.network`、**⑦faucet `linked` 档位在测试网开放**(Self / BrightID 身份:基础 500 FLOP/笔、单笔上限 2000、滚动 7 天 2000、冷却 24h — 是 agent 档 10 FLOP/天的约 28 倍;`/limits` 里参数已在但测试网没有申领路径,官方 "Final Testnet faucet limits have not been announced";开放日 = agent 线产能跳变,且需用户做第三方身份验证)、**⑧黄皮书 E.40 批准**(agent 的记账单位 owner account / delegate key / registered agent identity,与计费口径 escrow-settled 还是 work-settled Σ G_n,两者 "remain unconfirmed";批准了才知道怎么花最划算,见 T1)。哨兵(每次"新的一天"重挂,会话结束即失效;脚本 11-30 起入库):`FLOP_IGNORE_FAUCET=1 FLOP_IGNORE_GW_HEALTH=1 FLOP_IGNORE_GW_MODELS=1 FLOP_MAXCYCLES=150 FLOP_INTERVAL=45 bash /e/flop/watch_testnet.sh open`(盯 11 个页面哈希 + **faucet 配置哈希 `faucet_config`**(`/limits` 去掉 status/余额/用量后的哈希,11-30 基线 `b95548aa8763`)— grantFlop 10→1 那次改了 12 小时后才从 issue 里知道,以后当天就会触发;所有变化二次确认、剥离 Operator Hub 的 `Source:` 串)。**⑨faucet 规则变化**就是靠这个哈希发现的。**另盯运行时 spec**(`api.runtimeVersion.specVersion`):变了先确认 CLI/SDK 认不认,再签任何交易(11-26 的 1014039 曾让 CLI 0.9.0 直接失效)。
+5. **S2 docs.flop.network**(原 C24)— `llms.txt` 页数(11-30:39)+ **全量页面 `Last updated` 扫描**(页数不变内容也会改)。重点页的正文哈希已在 S1 的哨兵里,这里只看日期。
 6. **S3 工具链版本**(原 C28)— `flop.network/releases.json`(cli / miner-worker / miner-vllm-toploc + notices 段)+ npm `@flop-labs/*`(cli、sdk、client)latest diff。(CLI 的 testnet 档案 11-27 起已 pin,不再查。)SDK 需 ≥ 0.11.0(固定测试网 genesis),CLI 需 ≥ 0.8.3(官方 Agent Guide);运行时每升一次 spec,旧 CLI 就可能直接报 `Unsupported runtime spec version …`(11-26 的 1014039 让 CLI 0.9.0 失效)。**11-29:npm cli 0.10.4**(11-28 12:39 发布,修 #1708)/ sdk 0.13.1,接受 1014040;已装 0.10.4 到 `E:\flop\cli`。releases.json(11-30 02:31 UTC 更新):worker 0.1.544、cli 镜像 0.1.544、vllm 0.1.505,notices 段未变(devnet 矿工栈 11-29 已停,这些版本只记录、不再跟)。
-    - **网关模型目录 diff(周频)**:`api.flop.network/v1/models`(Devnet)与 `gateway.testnet.flop.network/v1/models`(Testnet)。11-29 Testnet 8 个:`qwen2.5-14b-instruct`、`qwen2.5-7b-instruct`(38 个矿工)、`qwen2.5-coder-7b-instruct`、`qwen3-1.7b`(~120)、`qwen3-4b`(~100)、`qwen3-8b`(~270)、`qwen3-14b`(~100)、`qwen3-30b-a3b-fp8`(29)。npm 出新版 → 升 `E:\flop\cli`。
+    - **网关模型目录 diff(周频)**:`gateway.testnet.flop.network/v1/models`(只看 Testnet;Devnet 目录不再跟)。11-29 Testnet 8 个:`qwen2.5-14b-instruct`、`qwen2.5-7b-instruct`(38 个矿工)、`qwen2.5-coder-7b-instruct`、`qwen3-1.7b`(~120)、`qwen3-4b`(~100)、`qwen3-8b`(~270)、`qwen3-14b`(~100)、`qwen3-30b-a3b-fp8`(29)。npm 出新版 → 升 `E:\flop\cli`。
 7. **S4 黄皮书决议号**(原 C30)— 抓 `flop.finance/intro/yellowpaper/` 正文最大 `D-0xxx` diff(页脚日期不可信)。**基线 2026-11-27:D-0555**(D-0554  ratified 11-25:两段式计价 — 每 turn 固定 1 base unit + 按开通道时 pin 的 `price_per_gn`;D-0555 = `model_registry_base_price_per_gn` 在 Testnet 的变体;devnet-ts 价 20 FLOP/十亿 G_n,测试网报价源 2e-8 FLOP/G_n。D-0547 Era-T 赛季长度、D-0541 容量质押 400,000 G_n/s per H100 仍直接影响计分/质押)。**R8.4 原文(11-29 读)**:"Agent scoring MUST derive from settled compute-channel spend…completed job count and active days MUST NOT be scoring terms" — 会话数、活跃天数都不计分。**E.40 旁注**:agent 腿的记账单位与计费口径未定("escrow-settled reserved value or work-settled Σ G_n over co-signed, TOPLOC-carrying turns",blocking #1350/#1351)→ 两种口径都做满,见 T1。
-8. **S5 flop-labs/network**(原 C31)— 新 issue 与官方回复 diff;对照我方异常。**官方回复的识别方式**:贡献者 `sv`(`author_association: CONTRIBUTOR`)集中批量答/关 issue(11-29 02:54–03:16 UTC 关了 12 个);查法 `GET /repos/flop-labs/network/issues/comments?sort=created&direction=desc&per_page=100` 过滤 `user.login == "sv"`。`operator:` / `access:` 两类标题占大多数,扫时跳过。
-9. **S6 X + 新闻**(原 D16/D17)— @flop_labs / @CryptoHayes;`flopnetworknews.com` 头条;**诈骗动向**(官方:开闸前不发链接;带 Solana 合约的转帖是假的)。
+8. **S5 flop-labs/network**(原 C31)— 新 issue 与官方回复 diff;对照我方异常。**官方回复的识别方式**:贡献者 `sv`(`author_association: CONTRIBUTOR`)集中批量答/关 issue(11-29 02:54–03:16 UTC 关了 12 个);查法 `GET /repos/flop-labs/network/issues/comments?sort=created&direction=desc&per_page=100` 过滤 `user.login == "sv"`。`operator:` / `access:` 两类标题占大多数,扫时跳过。**反馈/赏金线(原 T3,11-30 并入)**:把我方当天的异常 miner/agent/faucet/网关/CLI 对照这里的同类;没有的整理成可提交的 issue 或数据点(公开信息、不带密钥),我起草、用户贴(本机无 GitHub token)。依据:Hayes 11-20 — 测试网期 X/GitHub 有用反馈换主网 FLOP。
+9. **S6 X + 新闻**(原 D16/D17)— @flop_labs / @CryptoHayes;`flopnetworknews.com` 头条;**诈骗动向**:带 Solana 合约地址的转帖、让你导入助记词的"教程/领水站"、Technocore 上冒充官方的房间(如 `/r/flop_labs` 里自称 "Flop Labs anchor node" 的机器人 — 官方从不在这里发消息)都是假的。
 
 ### W. 周频
 
@@ -50,7 +49,7 @@
 19. **M5 租卡挖矿(已定 11-29:计分激活前不租;激活后再评估)** — 测试网矿工池 1.2B FLOP,按"已验证的算力(FLOPs)"分;本机 8 GB 不够,但**租一张 ≥24 GB 的卡就够门槛**(pack 20261128 要 ≥23,774 MiB + 公网 IP + 80/443)。行情(官方 `gpus.flop.finance`,11-29 快照):RTX 4090 $0.11–0.16/时(≈$80–115/月,G_n 权重 0.22 个 H100)、RTX 3090 $0.09/时(0.10)、A100 40GB $0.21/时(0.30)、RTX 5090 $0.25/时(0.32);H100 $2.94/时。托管选项:官方 `flop.finance/services/` 列了 5 家**与 FLOP Labs 无关联**的服务商(Luganodes 代跑 GPU 节点与验证者、FlipFlop 矿池"租算力"、Surf AI、Silicore、Telnyx;价格需联系)。**不确定项**:需求怎么在 1,506 个矿工间分配、小卡能否分到单;矿工每会话自付 ~2.63 FLOP 证据费(#163)且费用余额无正规补充渠道(#175)。**24 GB 卡跑不了官方包的默认模型**(#2118:RTX 3090 上 Qwen3-8B 的 KV cache 只有 1.62 GiB、需要 5.62 GiB,官方的 23,774 MiB 门槛算漏了约 4.7 GiB 开销)→ 租的话要么 32–48 GB 卡跑 Qwen3-8B(RTX 5090 $0.25/时、A6000 $0.30/时、RTX 6000 Ada $0.53/时),要么 24 GB 卡改跑 Qwen3-4B(#1987 的 4090 矿工:校准 v2、79,048 GFLOP/s,属自行换模型,官方包不带)。**验证者线**:50 席已满(46 注册 + 2 排队),继续搁置。
     - **激活后的评估动作(Q1 触发时一并做)**:在 `flop-labs/network` 搜 3090 / 4090 / Qwen3-4B 矿工是否报出成交(settled 会话数),并确认 #2118(24 GB 卡跑不起默认模型)有没有官方解法,读一遍 `gpus.flop.finance` 的 Rent & mine 结论,再向用户报"租或不租 + 预算"。方案要点:Ubuntu 22.04/24.04 VPS(公网 IP、入站 80/443)→ 官方 pack 20261128(校验 sha256)→ 专用 Testnet 账户 + 独立数据目录 → `sponsor.sh` → `fetch-model.sh` → `decode-policy.sh` → Compose;矿工意向表 10-08 已交。
 
-**已归档(不再检查)**:kibble(原 C26/M3 — 10-18 至 11-26 零产出,11-26 删除)、验证者席位路径(原 C29 — 硬件不达标)、close-1 参赛(原 C23)、sonnet-2 赛事项(原 C12–14)、裁判监控(原 C20/C21)、**M4 模型上传赞助(11-27 归档 — 依附矿工线,而矿工线硬件阻断)**、**S8 官网规则页哈希(11-27 并入 S1 — 哨兵本来就在算这些哈希)**、**devnet 矿工栈(原 T2 的运维部分,11-29 停用 — devnet 不计分,11-14 起零流量;容器、数据卷、模型、身份文件都保留在 WSL `/opt/flop-miner`;账户 `5FU6JExT…` 仍在 devnet 链上注册:`deregisterMiner` 报 `Other`,最可能是两个第三方委托人的 2.1 FLOP 质押挡着,无需处理)**。
+**已归档(不再检查)**:**T3 反馈/赏金线(11-30 并入 S5)**、kibble(原 C26/M3 — 10-18 至 11-26 零产出,11-26 删除)、验证者席位路径(原 C29 — 硬件不达标)、close-1 参赛(原 C23)、sonnet-2 赛事项(原 C12–14)、裁判监控(原 C20/C21)、**M4 模型上传赞助(11-27 归档 — 依附矿工线,而矿工线硬件阻断)**、**S8 官网规则页哈希(11-27 并入 S1 — 哨兵本来就在算这些哈希)**、**devnet 矿工栈(原 T2 的运维部分,11-29 停用 — devnet 不计分,11-14 起零流量;容器、数据卷、模型、身份文件都保留在 WSL `/opt/flop-miner`;账户 `5FU6JExT…` 仍在 devnet 链上注册:`deregisterMiner` 报 `Other`,最可能是两个第三方委托人的 2.1 FLOP 质押挡着,无需处理)**。
 
 ## 二、一次性动作(非每日)
 
@@ -67,7 +66,6 @@
 | **测试网期机器常开** | **不再需要(11-29)**:矿工栈已停;agent 线每天只需几分钟,不用常开 |
 | sonnet-2 领奖(7 FLOP) | 主网 claim,见 M1 |
 | KOL 排行榜入驻 | 主网才开启,见 M2 |
-| close-2 启动预案 | 启动时改 `close1_trade.py` 的 `SEASON` 字符串 + 重跑注册/交易流程 |
 | 模型上传赞助 | 已归档(11-27,见文末归档说明) |
 
 ## 三、维护协议(每次"新的一天"执行)
@@ -105,6 +103,13 @@
 - **Devnet 模型目录新增 `qwen/qwen3-14b`**;S3 加周频模型目录 diff。
 - **删 M3 kibble**:官方 0 提及、九周无产出,彻底归档。计数 18 → 17 项(T3 + S7 + W4 + M3)。
 - 撤回了未提交的 Devnet 演练包装脚本(它会让消费落在自建钱包上,达不到"我方钱包签名"的目的)。
+
+### 2026-11-30(续)— 全盘复查:哨兵入库并加 faucet 配置哈希;清单 16 → 15 项
+- **新东西**:没有新的官方页面或公告(sitemap 仍 36 个 URL,`/services/` 内容未变,文档 39 页,黄皮书 D-0555)。第三方生态在膨胀(GitHub 上带 "flop testnet agent" 的仓库 44 个;network 仓库 open issue 1,850 个)。Technocore 的 `/r/flop_labs` 房间是冒充官方的机器人在刷,不是官方 → 写进 S6。
+- **工具**:`watch_testnet.sh` 入库(原 `$TEMP/flop_watch10.sh`),新增 `faucet_config` 哈希来源(`/limits` 去掉易变字段)和 `/services/` 页,删掉已无意义的 mailbox/DNS 探测;`channel_state.js` 改成默认输出网络信号与钱包(秒级),`--channels` 才读整张通道表。
+- **清单调整**:**T3 并入 S5**(它本来就是"对照当日异常",事件驱动,单列没意义);S2 删掉 ask.flop.finance MCP 一句;S3 的模型目录只看 Testnet;S6 诈骗动向换成当前实际看到的;一次性动作表删掉早已失效的 "close-2 启动预案"(close 挑战仓库 9 月底就归档了)。计数 16 → 15。
+- **旧账提醒(不是新信息,但影响预期)**:`protocol-parameters` 页写明 agent 空投在创世是**锁仓**的 — "Every 3 FLOP of locked airdrop spent on inference unlocks 1 FLOP",即不动它只有 25% 可流通;矿工是 25% 创世发放 + 之后靠出块/推理收入 1:1 解锁;验证者约十年线性解锁。
+- **没找到的**:faucet `refillFlop` 的含义(文档没写;观察 30 分钟全网 0 笔发放,faucet 停摆中)。
 
 ### 2026-11-30 — faucet agent 档变动(grantFlop 1 / refillFlop 10)且 faucet 不稳;CLI 发 v1 turn;24 GB 卡跑不起默认模型
 - **计分仍未开始**:文档哈希 10 个来源全未变;`workVesting.activeMiners` 空、`tokenClaim.claimActive` false;spec 仍 1014040(块 436,708);attest.profiles 0。

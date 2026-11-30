@@ -1,39 +1,61 @@
-// Print the on-chain state of our Testnet compute channels (read-only).
-// Usage: node E:\flop\channel_state.js [agent-ss58]
+// Read-only Testnet state for the daily check.
+// Usage: node E:\flop\channel_state.js [agent-ss58] [--channels]
+//   default  : runtime, finalized lag, scoring indicators, network counts, wallet
+//   --channels: also list the agent's compute channels (reads the whole channel map,
+//               which took more than two minutes on 2026-11-29; run it in the background)
 // @polkadot/api comes from the official CLI's dependency tree under cli\ (gitignored).
-// A settled channel shows state {"closed":...}; a timeout refund also ends in "closed",
-// so read the CLI's settle_tx / "cooperative" flag to tell them apart.
+// A settled channel and a timeout refund both end in state "closed"; tell them apart
+// by the CLI output (settle_tx / cooperative) or the balance change.
 const { ApiPromise, WsProvider } = require('./cli/node_modules/@polkadot/api');
 
-const AGENT = process.argv[2] || '5ED4bNNKCq6miyYyyeURuNWpirECfuDxt465aAtEY1VwQoZY';
+const args = process.argv.slice(2);
+const AGENT = args.find((arg) => !arg.startsWith('--')) || '5ED4bNNKCq6miyYyyeURuNWpirECfuDxt465aAtEY1VwQoZY';
+const WITH_CHANNELS = args.includes('--channels');
 const RPC = process.env.FLOP_RPC || 'wss://testnet.flop.network';
+
+const count = async (query) => (await query.entries()).length;
+const plain = async (query) => {
+  const value = await query();
+  return value && value.toJSON ? value.toJSON() : value;
+};
 
 (async () => {
   const api = await ApiPromise.create({ provider: new WsProvider(RPC), noInitWarn: true });
   const head = await api.rpc.chain.getHeader();
   const finalizedHead = await api.rpc.chain.getHeader(await api.rpc.chain.getFinalizedHead());
   const account = await api.query.system.account(AGENT);
-  const entries = await api.query.computeChannel.channels.entries();
-  const ours = entries.filter(([, value]) => {
-    const channel = value.toJSON();
-    return channel && channel.agent === AGENT;
-  });
-  console.log(JSON.stringify({
+  const state = {
     head: head.number.toString(),
     finalized: finalizedHead.number.toString(),
     spec: api.runtimeVersion.specVersion.toString(),
+    inferenceFeeStatus: await plain(api.query.validators.inferenceFeeStatus),
+    workVestingActiveMiners: (await plain(api.query.workVesting.activeMiners)).length,
+    tokenClaimActive: await plain(api.query.tokenClaim.claimActive),
+    attestProfiles: await count(api.query.attest.profiles),
+    miners: await count(api.query.minerStaking.miners),
+    validatorsActive: (await api.query.validators.activeValidators()).length,
     nonce: account.nonce.toString(),
-    freePlanck: account.data.free.toString(),
-    channels: ours.map(([key, value]) => {
-      const channel = value.toJSON();
-      return {
-        id: key.args[0].toString(),
-        miner: channel.miner,
-        openedAt: channel.openedAt,
-        state: channel.state,
-        escrowPlanck: BigInt(channel.escrow).toString(),
-      };
-    }),
-  }, null, 1));
+    freeFlop: Number(account.data.free) / 1e18,
+  };
+  if (WITH_CHANNELS) {
+    const entries = await api.query.computeChannel.channels.entries();
+    state.channelsTotal = entries.length;
+    state.ours = entries
+      .filter(([, value]) => {
+        const channel = value.toJSON();
+        return channel && channel.agent === AGENT;
+      })
+      .map(([key, value]) => {
+        const channel = value.toJSON();
+        return {
+          id: key.args[0].toString(),
+          miner: channel.miner,
+          openedAt: channel.openedAt,
+          state: channel.state,
+          escrowFlop: Number(BigInt(channel.escrow)) / 1e18,
+        };
+      });
+  }
+  console.log(JSON.stringify(state, null, 1));
   await api.disconnect();
 })().catch((error) => { console.error('ERR', error.message); process.exit(1); });
