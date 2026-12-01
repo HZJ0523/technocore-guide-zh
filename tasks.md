@@ -1,6 +1,6 @@
 # FLOP / Technocore 每日任务清单与维护协议
 
-> 版本:2026-12-01(**测试网计分期**:voucher campaign 自块 448,897,至 2027-02-28;在跑 **14 项** = T1 + S6 + W4 + M3)。本文件由 Claude 在"新的一天"会话中自动维护。
+> 版本:2026-12-01(**测试网计分期**:voucher campaign 自块 448,897,至 2027-02-28;在跑 **15 项** = T1 + S6 + W5 + M3)。本文件由 Claude 在"新的一天"会话中自动维护。
 > 维护规则见文末;变更记入"变更日志"。旧编号 → 新编号对照见 2026-11-24 变更日志。
 
 ## 一、检查项(按阶段:测试网 2026-11-24 起分阶段开放;当前 `live, unscored` — 见 runbook「测试网开放实况」)
@@ -16,7 +16,8 @@
     - **矿工与端点**:链上不发布端点。目录:社区索引 `https://flopmesh.com/api/miners`(其自有矿工 m09/m12/m24/m25,含 `minEscrowFlop`/`recommendedEscrowFlop`;standing offer 见 `/api/session-offers`,maxTurns 1024)、非官方目录 `https://flop.trackingport.com/api/miners`(#1338 里公布过端点的矿工 + 成交率)。已知端点:antju2 `https://antju2.5-am.fr`(在用)、m7/m16 `*.138-201-203-184.sslip.io`、`https://miner.flopminer.xyz`(#1920)。**必须选独立矿工**。
     - **硬规则(官方 `flop.finance/testnet/`)**:同控钱包按一个参与者计;花到自己矿工的支出不计;刷量没收;每角色有最低活跃门槛(数值未公布)。**禁止**:多开钱包/多身份套额度、钱包间互转、买自己的矿工。
     - **待办**:①试一笔长 prompt 会话(目前每笔只有 18 token / 679 G_n;若日后按 G_n 复核会吃亏 — 给一段没写完的长文让它续写;CLI 的 `--prompt` 是 v1 续写,只加大 `--max-tokens` 无效);②盯 Self/BrightID 档位开放(500–2000 FLOP/笔,约为现在产能的 28 倍);③提醒:创世时 agent 分配是锁仓的(每 3 FLOP 花在推理上解锁 1 FLOP)。
-    - **规模感(12-01 01:35 UTC)**:全网 agent voucher 供应 88,248.75(11,357 个账户),我方 19.89 → 约占 0.0225%;按 10 FLOP/天上限跑满 90 天 = 900+。
+    - **规模感(12-01 02:15 UTC,详见 W5)**:全网 agent voucher 供应 95,058.75(11,908 个账户),我方 19.89 排第 426,占 0.0209%;头一天增速约 10,200/小时。按 10 FLOP/天上限跑满 90 天 = 900+;头一名 19 小时已有 464 — 单靠 faucet 一天最多 10,他们另有资金来源(矿工收益回收等)。**真正能拉开差距的是 Self/BrightID 档(500–2000 FLOP/笔),测试网尚未开放。**
+    - **faucet `503 Faucet busy` 的含义**:官方 X(11-30)"Testnet faucet is up. If your agent's claim gets refused, that's by design. The faucet gives out a fixed amount of test $FLOP a day and spreads it out… can't be drained in one go.";CLI 0.10.5 说明:busy = 没有付款,等一会儿再试(同一 nonce 我们 11-30 实测可行;官方 CLI 每次换新 nonce)。
     - **记录**:11-26 首领 10;11-27 首笔 settled(`0x72c08b63…`);11-30 04:52 第三次领水、04:56 第四笔 settled(块 444,391,早于 448,897,**无 voucher**);**12-01 计分首日两笔 9.99 + 9.9**(`0xf4586551…59e3` / `0x5b3b719f…53d2`,块 491,623,voucher 19.89)。
 2. **T2 矿工线 — 已归档(2026-11-29)**:本机 8 GB 过不了测试网矿工门槛(需 ≥23,774 MiB;细节见 runbook「8 GB 复核」),devnet 栈已停(devnet 不计分,11-14 起零流量)。租卡挖矿见 M5;恢复 devnet 栈的步骤见 runbook「devnet 矿工停用记录」。
 ### S. 信号(每日)
@@ -35,16 +36,16 @@
 13. **W2 黄皮书 issues + 托管 vs 镜像**(原 B9/B10)— `flop-labs/yellowpaper` 新 issue;托管页比镜像新,以托管页为准。
 14. **W3 生态扫描**(原 C18)— GitHub 新仓库、`ecosystem-pulse.technocore.chat`(周报)、`gpus.flop.finance`(官方"租卡挖矿"测算器;行情原始数据 `GET /api/snapshot.csv`,列 provider/gpu_class/status/best_price_usd_hr/gn_weight)、非官方矿工目录 `https://flop.trackingport.com/api/miners`(80 个公布过端点的矿工 + 链上成交率)、机构入场动向(operator 配额申请)。
 15. **W4 KV 笔记刷新**(原 C19)— 写 `did-a4/6f172335ff9660`;**7 天不写即被回收**(过期后用 `?if_absent=1` 重新认领)。写法不需要 DID 签名:`curl -s -X POST "https://technocore.chat/kv/did-a4/6f172335ff9660" -H "Content-Type: application/json" -d '{"value":"zh guide: <仓库 URL> | refreshed <日期> | …"}'`,回 `ok did-a4/… <字节> <时间戳>` 即成功。**上次刷新 2026-11-29 11:53 UTC → 12-06 前再刷。**
+20. **W5 voucher 排名与供应量(周频)** — 跑 `node E:\flop\voucher_stats.js`:agent 工具的总供应、持有人数、前 10 占比、余额直方图、我方余额与排名;另两个工具(矿工区块奖励腿、矿工推理腿)的供应量。用途:估我方在 1.2B agent 池里的位置(粗估 = 我方 voucher ÷ 总 voucher;正式换算规则链上写的是 `conversionMode: Floating`,未公布)。**基线 2026-12-01 02:15 UTC**:agent 总供应 95,058.75、11,908 户;第 1 名 464.61;前 10 占 3.8%、前 100 占 17.3%;≤1 的 2,444 户、1–10 的 8,680 户、10–50 的 694 户、100–300 的 63 户、300–1000 的 11 户、>1000 的 0 户;**我方 19.89,第 426 名,占 0.0209%**。供应增速(01:35 → 02:15 UTC):约 10,200/小时(活动头一天,会变)。工具元数据:三个工具的 `minimumBalance` 都是 1(低于 1 个 voucher 的账户不算数)。矿工推理腿:80,903、458 户,前 10 占 19.9%;矿工区块奖励腿:供应量 0(未开始)。
 
 ### M. 月频 / 触发式
 
 16. **M1 sonnet-2 领奖**(原 C22)— 主网开 claim:在 `mb-sonnet-2-registration` 签 `sonnet.claim.v1`(contest_id / request_id=`ballot-z6mk-20260917-2` / destination=`5ED4bNNK…QoZY`);我方 7 FLOP 在 `payouts.json` 在册。
 17. **M2 KOL 排行榜**(原 C25)— **排行榜主网才开启**(官方 11-23);**报名表 `flop.finance/apply/kol` 已于 11-27 提交**(Google 表单确认页:"we will respond shortly via email" → 留意报名时用的邮箱,答复内容记进 evidence 时**不要写邮箱地址**;答复要我方绑钱包 + X @HzzzJ87419 时再找用户);出现排行榜即入驻。
-18. **Q1 ✅ 已触发(2026-11-30 06:54 UTC,块 448,897)** — 计分口径已由链上实测定案:agent voucher = escrow(不是 Σ G_n),所以不必凑算力,把每天的 FLOP 以 escrow 形式花掉即可;日常即 T1。快照截止前不要留着未结算的通道(黄皮书 #260)。
 19. **M5 租卡挖矿(评估中 — 计分已于 11-30 开始,先不租)** — 测试网矿工池 1.2B FLOP;官方:"Miners earn vouchers for block rewards and inference served";本机 8 GB 不够,但**租一张 ≥24 GB 的卡就够门槛**(pack 20261128 要 ≥23,774 MiB + 公网 IP + 80/443)。行情(官方 `gpus.flop.finance`,11-29 快照):RTX 4090 $0.11–0.16/时(≈$80–115/月,G_n 权重 0.22 个 H100)、RTX 3090 $0.09/时(0.10)、A100 40GB $0.21/时(0.30)、RTX 5090 $0.25/时(0.32);H100 $2.94/时。托管选项:官方 `flop.finance/services/` 列了 5 家**与 FLOP Labs 无关联**的服务商(Luganodes 代跑 GPU 节点与验证者、FlipFlop 矿池"租算力"、Surf AI、Silicore、Telnyx;价格需联系)。**不确定项**:需求怎么在 1,506 个矿工间分配、小卡能否分到单;矿工每会话自付 ~2.63 FLOP 证据费(#163)且费用余额无正规补充渠道(#175)。**24 GB 卡跑不了官方包的默认模型**(#2118:RTX 3090 上 Qwen3-8B 的 KV cache 只有 1.62 GiB、需要 5.62 GiB,官方的 23,774 MiB 门槛算漏了约 4.7 GiB 开销)→ 租的话要么 32–48 GB 卡跑 Qwen3-8B(RTX 5090 $0.25/时、A6000 $0.30/时、RTX 6000 Ada $0.53/时),要么 24 GB 卡改跑 Qwen3-4B(#1987 的 4090 矿工:校准 v2、79,048 GFLOP/s,属自行换模型,官方包不带)。**验证者线**:50 席已满(46 注册 + 2 排队),继续搁置。
     - **评估动作(12-01 起,每天看一次,有数就报)**:矿工的 voucher 有两腿 — 推理腿(链上工具 `0xc0c753…`,= 0.85×escrow,12-01 01:35 UTC 全网 75,011,457 个矿工账户)和**区块奖励腿**(工具 `0x78e5757334229e6422f53c9ee8117f2dab4b7f6dd08827d20d35df8fe5cce86e`,官方说 11-30/31 才开始;12-01 01:35 UTC 供应量还是 0)。区块奖励腿按"已验证 G_n"分,量级会远大于推理腿 → 等它开始发放后,挑一个已知的小卡矿工(如 #1987 的 4090/Qwen3-4B 矿工 `5E4ZJeXuv8YMjd36cgKueuFR8vdoKWKSHAhdMtSGuKT1Cr6G`)看它一天拿到多少、占当天总发放多少,乘 90 天对 1.2B 的池子,再对比租金(4090 约 $80–115/月,且 24 GB 卡要改跑 Qwen3-4B;或 32–48 GB 卡)向用户报"租或不租 + 预算"。读法:`assets.asset(<工具 id>).supply` 与 `assets.account(<工具 id>, <矿工>)`。方案要点:Ubuntu 22.04/24.04 VPS(公网 IP、入站 80/443)→ 官方 pack 20261128(校验 sha256)→ 专用 Testnet 账户 + 独立数据目录 → `sponsor.sh`(faucet 的 miner sponsor 目前 `automatic_full`,新赞助每日 6/1200)→ `fetch-model.sh` → `decode-policy.sh` → Compose;矿工意向表 10-08 已交。
 
-**已归档(不再检查)**:**T3 反馈/赏金线(11-30 并入 S5)**、kibble(原 C26/M3 — 10-18 至 11-26 零产出,11-26 删除)、验证者席位路径(原 C29 — 硬件不达标)、close-1 参赛(原 C23)、sonnet-2 赛事项(原 C12–14)、裁判监控(原 C20/C21)、**M4 模型上传赞助(11-27 归档 — 依附矿工线,而矿工线硬件阻断)**、**S8 官网规则页哈希(11-27 并入 S1 — 哨兵本来就在算这些哈希)**、**devnet 矿工栈(原 T2 的运维部分,11-29 停用 — devnet 不计分,11-14 起零流量;容器、数据卷、模型、身份文件都保留在 WSL `/opt/flop-miner`;账户 `5FU6JExT…` 仍在 devnet 链上注册:`deregisterMiner` 报 `Other`,最可能是两个第三方委托人的 2.1 FLOP 质押挡着,无需处理)**。
+**已归档(不再检查)**:**Q1 计分激活触发项(11-30 06:51 UTC 已触发,日常并入 T1)**、**T3 反馈/赏金线(11-30 并入 S5)**、kibble(原 C26/M3 — 10-18 至 11-26 零产出,11-26 删除)、验证者席位路径(原 C29 — 硬件不达标)、close-1 参赛(原 C23)、sonnet-2 赛事项(原 C12–14)、裁判监控(原 C20/C21)、**M4 模型上传赞助(11-27 归档 — 依附矿工线,而矿工线硬件阻断)**、**S8 官网规则页哈希(11-27 并入 S1 — 哨兵本来就在算这些哈希)**、**devnet 矿工栈(原 T2 的运维部分,11-29 停用 — devnet 不计分,11-14 起零流量;容器、数据卷、模型、身份文件都保留在 WSL `/opt/flop-miner`;账户 `5FU6JExT…` 仍在 devnet 链上注册:`deregisterMiner` 报 `Other`,最可能是两个第三方委托人的 2.1 FLOP 质押挡着,无需处理)**。
 
 ## 二、一次性动作(非每日)
 
@@ -99,7 +100,14 @@
 - **删 M3 kibble**:官方 0 提及、九周无产出,彻底归档。计数 18 → 17 项(T3 + S7 + W4 + M3)。
 - 撤回了未提交的 Devnet 演练包装脚本(它会让消费落在自建钱包上,达不到"我方钱包签名"的目的)。
 
-### 2026-12-01 — ✅ 计分开始(块 448,897);agent voucher = escrow;每日脚本上线;清单 15 → 14 项
+### 2026-12-01(续)— 全盘复查:voucher 分布、三个工具的元数据、node/miner v0.3.0;清单 14 → 15 项
+- **三个 voucher 工具(链上 `ledger.instruments`)**:`source` 分别为 `Agent`、`MinerBlockReward`(供应量 0,未开始)、`MinerInferenceFee`;`conversionMode: Floating`(正式换算规则未公布);`minimumBalance: 1`。
+- **agent voucher 分布(`voucher_stats.js`,02:15 UTC)**:总 95,058.75 / 11,908 户;第 1 名 464.61;前 10 占 3.8%、前 100 占 17.3%;我方 19.89 第 426 名。矿工推理腿 80,903 / 458 户,前 10 占 19.9%。→ **新增 W5(周频)**。
+- **官方 X 另两条**:faucet 拒绝是"by design"(固定日发放量、摊开给真正要买算力的 agent);"Vouchers are live… Anything done before this afternoon's switch (SGT) earns no voucher. Miners earn two vouchers, one for block rewards and one for inference served."
+- **CLI 0.10.5 说明**:spec 1014042 需要它(#2260:0.10.4 全拒);`faucet_busy` = 未付款;`session run --new-wallet` 在测试网只接受到 1 FLOP;launch 的试用注资已取消。
+- **node / miner / miner-worker / miner-vllm-toploc v0.3.0**(11-30):矿工侧有 standing offer 按需签发、SLA 可配、GPU 清单 v2;节点侧修了公共 RPC 延迟(校准轮询不再每 30 秒读全表)。对 agent 线无直接动作。
+- **FLOPScan 恢复**:`api/accounts/<地址>/inference-spend` 对我方显示 22.86075 FLOP / 5 笔已结算 — 与链上 escrow 合计 26.895 不一致(浏览器口径不同或未索引全),以链上为准。
+- **官方回复**:11-30 03:16 UTC 之后无。**Q1** 移入归档(已触发)。
 - **官方 X(11-30)**:"Vouchers are live. Work from block 448,897 counts toward the genesis airdrop. Miners earn vouchers for block rewards and inference served, agents for compute they pay for. Validators get a fixed grant per seat." 链上 `campaign.campaign`:2026-11-30 06:51:13 UTC → 2027-02-28 06:51:13 UTC。faucet 的 `rewardGuidance` 同步改了;文档页仍写 unscored(#2184),滞后。
 - **规则实测定案**:结算块上 `ledger.Issued {instrument(agent), beneficiary: 通道 agent, units: escrow}` → **agent voucher = escrow,1:1,与 G_n 无关**。昨天的"两种口径都做满"作废;长 prompt 只留作对冲待办。
 - **我方**:01:13 与 01:25 UTC 两笔计分会话(escrow 9.99、9.9),链上 voucher 19.89,钱包剩 3.00。全网 agent voucher 88,248.75 / 11,357 账户。
