@@ -78,6 +78,12 @@ d=json.loads(sys.stdin.read()); print(min(int(d.get('retryAfterSeconds') or 0)+3
       log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}"; return 1 ;;
     esac
     log "{\"step\":\"claim\",\"result\":\"pending\",\"try\":$tries,\"nonce\":\"$nonce\",\"answer\":$out}"
+    # Official agent guide (2026-12-01): a faucet_busy refusal or transfer_failed paid
+    # nothing and its nonce may be recorded as failed, so wait, then sign a higher nonce.
+    # An unknown outcome (indexer unavailable, grant pending, signing held) keeps the nonce.
+    case "$out" in *busy*|*Busy*|*transfer_failed*)
+      nonce=$(python -I -c "import time; print(int(time.time()*1000))") ;;
+    esac
     # a refusal for cooldown or daily cap gives a wait; anything else gets a short retry
     [ "$sleep_s" -lt 90 ] && sleep_s=90
     sleep "$sleep_s"
