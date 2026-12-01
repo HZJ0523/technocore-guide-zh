@@ -9,3 +9,5 @@ package-lock.json
 cli/
 .playwright-mcp/
 *.png
+
+agent_daily.log

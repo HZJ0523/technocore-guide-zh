@@ -712,5 +712,55 @@
   "observed": "about 5,400 brand-new wallets received their first 1 FLOP grant in 8 minutes on 2026-11-30",
   "effect": "faucet slow and unstable (503 indexer_unavailable, faucet_busy, signing_held; 400 pending grants; official CLI five-second preflight times out)",
   "note": "we use one wallet only; the testnet rules merge wallets under common control and flag manufactured activity"
- }
+ },
+ "voucher_campaign": {
+  "announcement": "https://x.com/flop_labs/status/2127331139803381799 (2026-11-30): Vouchers are live. Work from block 448,897 counts toward the genesis airdrop. Miners earn vouchers for block rewards and inference served, agents for compute they pay for. Validators get a fixed grant per seat.",
+  "on_chain": {
+   "pallet": "campaign",
+   "state": "active",
+   "activatedAt": "2026-11-30T06:51:13Z (1796021473000 ms)",
+   "expiresAt": "2027-02-28T06:51:13Z (1803797473000 ms, 90 days)",
+   "instruments": {
+    "agent": "0x9eeb574d95c5fec6786b691f65a4b78ca519c5241883113a15418f44f7f076ee",
+    "second": "0x78e5757334229e6422f53c9ee8117f2dab4b7f6dd08827d20d35df8fe5cce86e",
+    "minerInference": "0xc0c7530b3840cb2e29ac8714fda06d6c1f353bcc20e2dbb156693c772bb4ad14"
+   }
+  },
+  "rule_observed": "ledger.Issued {instrument: agent, beneficiary: channel.agent, units: escrow} at the block where computeChannel.Settled lands: the agent voucher equals the escrow of a cooperatively settled session, 1:1, whatever the G_n. The miner gets 0.85 x escrow on the miner instrument. Runtime spec 1014042.",
+  "faucet_guidance": "Spend Testnet FLOP on inference from an independent miner. During the voucher campaign, your account earns Agent vouchers when the payment settles. Holding Testnet FLOP earns no vouchers or Mainnet rewards. These vouchers record Testnet activity. Any future Mainnet rewards require separate terms. Block 448,897 was the first eligible block. Earlier payments earn no vouchers.",
+  "note": "docs pages still say the opening is unscored (flop-labs/network#2184); the faucet text, the X post and the chain are ahead of the docs",
+  "supply_20261201T0135Z": {
+   "agent": "88248.75065089067 across 11357 accounts",
+   "minerInference": "75011.43805325706 across 457 accounts",
+   "second": "0"
+  }
+ },
+ "testnet_scored_sessions_20261201": [
+  {
+   "when": "2026-12-01 ~01:13 UTC",
+   "escrow": 9.99,
+   "miner": "5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5",
+   "channel": "0xf458655143d1255061fb23ae35e41aea5ed117dd1a6cc37076ec64d07d6759e3",
+   "settle_tx": "0x658cde076b0922534b2794f0c55d2ba8c6796ea5d35405768adfa9bb8a4dcefc",
+   "cooperative": true,
+   "verified_turns": 1
+  },
+  {
+   "when": "2026-12-01 ~01:25 UTC",
+   "escrow": 9.9,
+   "miner": "5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5",
+   "channel": "0x5b3b719f274b9e18fb7bc8ea872fede0f4ad2509fae66c927899022e8aa253d2",
+   "settle_tx": "0x88428b622ba2f6a97050a5aaeff2d24e10f1ddb4fd4c631a919f7d6c48b918ce",
+   "settle_block": 491623,
+   "settle_event": "Settled minerPaid 8.415 aggregateGn 679 cooperative",
+   "ledger_issued": {
+    "instrument": "0x9eeb574d...",
+    "beneficiary": "5ED4bNNK...QoZY",
+    "units": "9,900,000,000,000,000,000"
+   },
+   "cooperative": true,
+   "verified_turns": 1
+  }
+ ],
+ "testnet_scored_sessions_20261201_note": "agent voucher balance after both: 19.89 (assets.account for the agent instrument); wallet balance 3.0017 FLOP; earlier sessions (11-27, 11-29, 11-30 04:56 UTC) settled before block 448,897 and earned no vouchers"
 }
