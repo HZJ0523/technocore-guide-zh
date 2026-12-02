@@ -1,12 +1,12 @@
 # Start the scored-phase agent daemon (agent_daily.sh --daemon) detached from the
-# current console, unless it is already running. Used by hand and by the Windows
-# scheduled task "FLOP Agent Daily" at sign-in; the daemon keeps trying the faucet
-# and spending the daily grant even when no terminal or Claude session is open.
+# current console, unless it is already running. The daemon keeps trying the faucet
+# and spending the daily grant; start it again after the Claude session that launched
+# it ends or the machine restarts. There is no scheduled task: on 2026-12-02 the user
+# chose not to have one.
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File E:\flop\start_agent_daemon.ps1
 # Stop it with:  powershell -File E:\flop\start_agent_daemon.ps1 -Stop
-# Remove the sign-in task with:  schtasks /Delete /TN "FLOP Agent Daily" /F
 param([switch]$Stop)
 
 $bash = 'D:\Program Files\Git\bin\bash.exe'
