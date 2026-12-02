@@ -54,12 +54,32 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-# name|min escrow|miner account|session endpoint|model slug, in order of preference
-MINERS="antju2|3.5|5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5|https://antju2.5-am.fr|qwen/qwen3-14b
-m7|3.5|5FhWcieMmxQTPShrMwvirtjgDzYL8KSYg9bfimcgZG17RPkp|https://m7.138-201-203-184.sslip.io|qwen/qwen3-8b
-m16|3.5|5GHMyjJepG8u31p5GfMTV4sTLtixSFuoRCuPF9XNzeyVtQ1m|https://m16.138-201-203-184.sslip.io|qwen/qwen3-8b
-fm25|8.5|5CAEYxCv2QjiShuRUdf69HgtQLs3Vwd2kvrtQwLjBk6ssyXf|https://m25.flopmesh.com|qwen/qwen3-14b
-fm24|8.5|5FhF6HTaijEdCw2sMHNbxbnLy6Ztt78UwLXyv4Tc3WjJ8GnU|https://m24.flopmesh.com|qwen/qwen3-14b"
+# Fallback miners, used only when the community index cannot be read:
+# name|min escrow|miner account|session endpoint|model slug (terms read 2026-12-02 04:23 UTC;
+# every one of them accepts a force-open).
+FALLBACK_MINERS="div-02|3.00|5CURWY8CRR5EB7pfkGX7DcLgECKTVhaa9X7KP1fBtwL8Vn14|https://div-02.trenddddd.com|qwen/qwen3-14b
+neuf-05|3.00|5EF4pVjyGAxeKqQNs4Ht6JqsvkRtrafpejdYvT3ozZ33U9et|https://neuf-05.trenddddd.com|qwen/qwen3-14b
+ada-01|3.00|5DFXhphe81gqaorybS3iKA4VTVLFqBJvrs8QeGK52NXfm9JQ|https://ada-01.trenddddd.com|qwen/qwen3-14b
+degenerd-m4|3.10|5GWUzoduj8GdNp7qv44TF5P6cRxHoJNAd2STJGQzNfjxn33p|https://m4.degenerd.duckdns.org|qwen/qwen3-4b"
+# pick_miners <escrow>: the four least-loaded ready miners from the community index
+# (https://flopmesh.com/api/miners) that accept a force-open and this escrow. Miners change
+# their terms from day to day, so the list is read at spend time. The CLI still checks the
+# miner's signed info proof before paying. Prints nothing when the index is unreachable.
+pick_miners() { curl -s -m 15 https://flopmesh.com/api/miners | python -I -c "
+import json,sys
+escrow=float(sys.argv[1])
+try: rows=json.load(sys.stdin).get('data',[])
+except Exception: sys.exit(0)
+def num(x):
+    try: return float(x)
+    except Exception: return 99.0
+ok=[m for m in rows if m.get('ready') and not m.get('offerOnly') and not m.get('gasPaused')
+    and num(m.get('minEscrowFlop'))<=escrow and '.ts.net' not in (m.get('endpoint') or '')
+    and (m.get('in_progress') or 0)<=12]
+ok.sort(key=lambda m:((m.get('in_progress') or 0)+(m.get('waiting') or 0), m.get('latencyMs') or 0))
+for m in ok[:4]:
+    print('|'.join([m['name'],'%.2f'%num(m.get('minEscrowFlop')),m['miner'],m['endpoint'],m['model']]))
+" "$1"; }
 
 log() { python -I -c "import json,sys,datetime
 print(json.dumps({'ts':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),**json.loads(sys.argv[1])}))" "$1" >> "$LOG"; }
@@ -182,7 +202,8 @@ do_spend() {
     else escrow=$(python -I -c "print(round($avail - $MIN_ESCROW - 0.01, 6))")
     fi
     rc=1
-    for cand in $MINERS; do
+    candidates="$(pick_miners "$escrow")"; [ -z "$candidates" ] && candidates="$FALLBACK_MINERS"
+    for cand in $candidates; do
       IFS='|' read -r name min miner endpoint model <<< "$cand"
       python -I -c "import sys; sys.exit(0 if $escrow >= $min else 1)" || continue
       spend_one "$escrow" "$miner" "$endpoint" "$model"; rc=$?
