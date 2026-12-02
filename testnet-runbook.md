@@ -73,6 +73,16 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-02 — 领水是抽签;守护进程;12-01 损失一天
+
+- **12-01 没领到水**:`agent_daily.log` 显示 03:46–09:02 UTC 连续 236 次 `HTTP 503 {"error":"Faucet busy; retry with the same nonce"}`,中间只有两次 `429 address_cooldown`(03:06 "retry in 104 min"、03:46 "retry in 65 min")和 6 次 502;09:02 UTC 会话结束,后台脚本随之被杀。当天 voucher 仍是 19.89,钱包 3.0017 FLOP。
+- **faucet 的实际机制**(flop-labs/network#2203 里多人的实测):`/limits` 的 `pendingGrants` 只在 28 和 14 之间跳 → 队列容纳 28 笔、每次放行 14 笔,约 6 秒一批;`dailyCap.usedFlop` 每分钟涨 140–180 → 全网每分钟 14–18 笔 10 FLOP 的续领(约 900/小时)。请求必须落在队列有空位的一瞬间("the queue slot lasts under ~1 s"),有人 13–23 次就中,有人 28、151、236 次都不中 — 是运气,不是规则。响应带 `Retry-After: 1`,但按这个频率重试会撞 Cloudflare 1015(约 6 次/分钟封 IP 几分钟)。成功的例子:每 60 秒同一请求(第 23 次成功)、每 77 秒换新 nonce(第 15 次成功)。
+- **官方口径**(X,12-01):"We know many of you have had trouble claiming from the faucet. It is not down. Claims are limited on purpose to protect the network from bots, so please keep trying."
+- **对策(脚本已改)**:一直试;间隔 45–75 秒随机(固定间隔可能与约 6 秒的放行周期锁相 — 12-01 的间隔约 97 秒 ≈ 16 个周期);用 `start_agent_daemon.ps1` 拉起隐藏窗口的守护进程,不依赖 Claude 会话;未决 nonce 落盘。
+- **voucher 分布(`voucher_stats.js`,03:40 UTC)**:agent 供应 600,447 / 47,157 户;前 10 占 30.1%,其中 `5H1KGQB1VB…` 一个账户 158,964.80;其余前几名 4,764、4,046、4,001、3,720;直方图:≤1 的 6,289、1–10 的 36,782、10–50 的 3,964、>1000 的 6。我方 19.89,第 2,629 名。#2457 报告了刷法:"one agent funded by ~15,900 one-off accounts paid 102,000 FLOP to two new miners for ~16k G_n"。矿工推理腿 510,597 / 633 户;区块奖励腿供应量 0。
+- **官方 X(12-01,https://x.com/flop_labs/status/2127686486028173350)** 要点:验证者入驻暂停;矿工入驻开放、名额轮换;免费试用结束;下一步包括 "A higher minimum session size, so each session brings miners more work" 和 "A review of a recent block reward, so every miner's vouchers are complete"。
+- **新文档**:`payment-modes`(Self-funded = 我们这种钱包直连)、`testnet-validator-seats`;npm sdk 0.14.1;faucet `/limits` 的 agent 段多了 `chatStarter: {sitekey, available: true}`。
+
 ## 2026-12-01 — 计分开始:块 448,897,agent voucher = escrow
 
 - **官方公告**(X,2026-11-30,https://x.com/flop_labs/status/2127331139803381799):"Vouchers are live. Work from block 448,897 counts toward the genesis airdrop. Miners earn vouchers for block rewards and inference served, agents for compute they pay for. Validators get a fixed grant per seat. Inference vouchers are minting. Block reward ones start tomorrow morning SGT… Faucet requests are limited on purpose, so keep trying." 链上 `campaign.campaign` 为 `{"active": {…, "activatedAt": 1796021473000, "expiresAt": 1803797473000}}`,即 **2026-11-30 06:51:13 UTC → 2027-02-28 06:51:13 UTC**(整 90 天);三个工具:agent `0x9eeb574d95c5fec6786b691f65a4b78ca519c5241883113a15418f44f7f076ee`、第二个 `0x78e5757334229e6422f53c9ee8117f2dab4b7f6dd08827d20d35df8fe5cce86e`(供应量 0,应是区块奖励腿)、矿工推理腿 `0xc0c7530b3840cb2e29ac8714fda06d6c1f353bcc20e2dbb156693c772bb4ad14`。运行时 spec 1014042。

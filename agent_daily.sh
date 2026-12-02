@@ -1,141 +1,219 @@
 #!/bin/bash
 # FLOP Testnet agent wallet, scored phase. The voucher campaign is live since block
-# 448,897 (2026-11-30 06:54 UTC): an agent earns vouchers equal to the escrow of each
-# session that settles cooperatively (observed on chain 2026-12-01: ledger.Issued units =
-# escrow). So the escrow is what counts and the reply text does not.
+# 448,897 (2026-11-30 06:51 UTC, until 2027-02-28): an agent earns vouchers equal to the
+# escrow of each session that settles cooperatively (ledger.Issued on chain), so the
+# escrow is what counts and the reply text does not.
 #
-# One run = one day's cycle with the stored keystore password (DPAPI blob, no prompt):
-#   1. RPC gate   : finalized head within GATE_LAG blocks of best, else stop
-#   2. Claim      : daily faucet grant, one nonce until the outcome is final
-#   3. Spend      : direct force sessions on an independent miner until what is left is
-#                   below the miner's minimum escrow (two sessions on most days)
-# Every step appends one JSON line to agent_daily.log. Nothing is printed that is secret.
+# One cycle, run with the stored keystore password (DPAPI blob, no prompt):
+#   1. RPC gate : finalized head within GATE_LAG blocks of best, else wait
+#   2. Claim    : the daily faucet grant
+#   3. Spend    : direct force sessions on independent miners until what is left is
+#                 below every miner's minimum escrow (usually two sessions a day)
 #
-# Usage: bash agent_daily.sh [--spend-only] [--max-escrow 9.99] [--min-escrow 3.5]
-#   --spend-only   skip the claim (e.g. the grant was already taken today)
-#   FLOP_NONCE=<n> resume a claim whose outcome is unknown instead of signing a new one.
-# Run it once a day in the background; it can wait for hours while the faucet is busy.
+# The faucet answers `faucet_busy` ("The claim queue is full") to most requests: its
+# queue holds 28 claims and is drained 14 at a time, so a claim lands by arriving in
+# the short moment a slot is free. Keep trying, about once a minute with a jittered
+# interval so the attempts do not lock onto the drain cycle, and stay under
+# Cloudflare's per-IP limit (about 6 requests a minute, error 1015).
+#
+# Nonce rules (official agent guide, 2026-12-01):
+#   - unknown outcome (timeout, lost answer, 502, indexer unavailable, grant pending)
+#     or waiting for the shared daily cap: keep the nonce, repeat the same request
+#   - faucet_busy or transfer_failed: nothing was paid, sign a higher nonce
+#   - a refusal for the wallet's own 24-hour limit or a cooldown: wait, then ask again
+# The pending nonce lives in agent_state.json so a restart never signs a second claim.
+#
+# Usage:
+#   bash agent_daily.sh              one cycle in the foreground (gives up on busy after --max-tries)
+#   bash agent_daily.sh --daemon     run cycles forever: after a grant, wait out the
+#                                    24-hour cooldown, then claim and spend again
+#   options: --spend-only  --max-escrow 9.99  --min-escrow 3.5  --max-tries 240
+# Files (all gitignored): agent_daily.log (one JSON line per step), agent_state.json
+# (pending nonce), agent_daily.lock (prevents two runs at once).
 # Do not edit the file while a run is in progress: bash reads it line by line.
-# The official CLI's faucet preflight times out while the faucet is slow, so the claim
-# goes through flop_faucet_claim_direct.ps1; sessions use spend_once.ps1 (CLI 0.10.5).
 ROOT=/e/flop
 LOG="$ROOT/agent_daily.log"
+STATE="$ROOT/agent_state.json"
+LOCK="$ROOT/agent_daily.lock"
 WALLET=5ED4bNNKCq6miyYyyeURuNWpirECfuDxt465aAtEY1VwQoZY
 MAX_ESCROW=9.99
 MIN_ESCROW=3.5
 GATE_LAG=60
-SPEND_ONLY=0
 MAX_SESSIONS=3
+MAX_TRIES=240
+CLAIM_COOLDOWN=86460        # faucet cooldownSeconds 86400 plus a margin, counted from the grant
+DAEMON=0
+SPEND_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --daemon) DAEMON=1 ;;
     --spend-only) SPEND_ONLY=1 ;;
     --max-escrow) MAX_ESCROW="$2"; shift ;;
     --min-escrow) MIN_ESCROW="$2"; shift ;;
+    --max-tries) MAX_TRIES="$2"; shift ;;
   esac
   shift
 done
+# name|min escrow|miner account|session endpoint|model slug, in order of preference
+MINERS="antju2|3.5|5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5|https://antju2.5-am.fr|qwen/qwen3-14b
+m7|3.5|5FhWcieMmxQTPShrMwvirtjgDzYL8KSYg9bfimcgZG17RPkp|https://m7.138-201-203-184.sslip.io|qwen/qwen3-8b
+m16|3.5|5GHMyjJepG8u31p5GfMTV4sTLtixSFuoRCuPF9XNzeyVtQ1m|https://m16.138-201-203-184.sslip.io|qwen/qwen3-8b
+fm25|8.5|5CAEYxCv2QjiShuRUdf69HgtQLs3Vwd2kvrtQwLjBk6ssyXf|https://m25.flopmesh.com|qwen/qwen3-14b
+fm24|8.5|5FhF6HTaijEdCw2sMHNbxbnLy6Ztt78UwLXyv4Tc3WjJ8GnU|https://m24.flopmesh.com|qwen/qwen3-14b"
 
 log() { python -I -c "import json,sys,datetime
-print(json.dumps({'ts':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),**json.loads(sys.argv[1])}))" "$1" >> "$LOG"; echo "$(date -u +%H:%M:%S) $1"; }
+print(json.dumps({'ts':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),**json.loads(sys.argv[1])}))" "$1" >> "$LOG"; }
+field() { python -I -c "import json,sys
+try: d=json.loads(sys.argv[2]); v=d.get(sys.argv[1]); print('' if v is None else v)
+except Exception: print('')" "$1" "$2"; }
+now_ms() { python -I -c "import time; print(int(time.time()*1000))"; }
 # state: wallet balance and finalized lag as JSON
 state() { node "$ROOT/channel_state.js" 2>/dev/null | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{')
 try:
     d=json.loads(t[i:]); print(json.dumps({'free':d['freeFlop'],'lag':int(d['head'])-int(d['finalized']),'spec':d['spec']}))
 except Exception: print('{}')"; }
-num() { python -I -c "import sys; print(float(sys.argv[1]))" "$1" 2>/dev/null || echo 0; }
+# sleep_until <epoch seconds>, in short steps so a machine that slept resumes correctly
+sleep_until() { local end=$1 now; while :; do now=$(date +%s); [ $now -ge $end ] && break; sleep $(( (end-now) > 600 ? 600 : (end-now) )); done; }
+acquire_lock() {
+  if [ -f "$LOCK" ] && kill -0 "$(cat "$LOCK" 2>/dev/null)" 2>/dev/null; then
+    echo "another run is active (pid $(cat "$LOCK")); nothing done"; return 1
+  fi
+  echo $$ > "$LOCK"; trap 'rm -f "$LOCK"' EXIT
+}
+pending_nonce() { [ -f "$STATE" ] && python -I -c "import json,sys
+try: print(json.load(open(sys.argv[1])).get('pending_nonce') or '')
+except Exception: print('')" "$STATE" || true; }
+# set_pending <nonce|''>: remember a claim whose outcome is unknown, or forget it
+set_pending() {
+  if [ -n "$1" ]; then python -I -c "import json,sys; json.dump({'pending_nonce': sys.argv[1]}, open(sys.argv[2], 'w'))" "$1" "$STATE"
+  else rm -f "$STATE"; fi
+}
 
 # ---------------------------------------------------------------- claim
-# claim <nonce>: prints the parsed faucet answer as one JSON line
+# claim_once <nonce>: prints the faucet answer as one JSON line with an "http" field
 claim_once() { powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/flop_faucet_claim_direct.ps1" -Nonce "$1" 2>&1 | tr -d '\r' | python -I -c "import json,sys,re
 for line in sys.stdin:
     m=re.match(r'HTTP (\d+) (.*)', line)
     if not m: continue
     code=int(m.group(1)); body=m.group(2)
     try: d=json.loads(body)
-    except Exception: d={}
+    except Exception: d={'error': body[:120]}
     d['http']=code; print(json.dumps(d)); break
-else: print(json.dumps({'http':0}))"; }
-do_claim() {
-  local nonce tries out http sleep_s started
-  # FLOP_NONCE resumes a claim whose outcome is still unknown; otherwise a fresh nonce.
-  nonce="${FLOP_NONCE:-$(python -I -c "import time; print(int(time.time()*1000))")}"
-  started=$(date +%s)
-  # The faucet rate-limits on purpose and the IP cooldown lasts 24 h, so this can wait for hours.
-  for tries in $(seq 1 200); do
-    [ $(( $(date +%s) - started )) -gt 72000 ] && break
-    out=$(claim_once "$nonce")
-    http=$(echo "$out" | python -I -c "import json,sys; print(json.loads(sys.stdin.read()).get('http'))")
-    if [ "$http" = "200" ]; then
-      log "{\"step\":\"claim\",\"result\":\"granted\",\"nonce\":\"$nonce\",\"answer\":$out}"
-      return 0
-    fi
-    sleep_s=$(echo "$out" | python -I -c "import json,sys
-d=json.loads(sys.stdin.read()); print(min(int(d.get('retryAfterSeconds') or 0)+30, 1800))")
-    [ "$http" = "401" ] || [ "$http" = "400" ] && { log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}"; return 1; }
+else: print(json.dumps({'http':0,'error':'no answer from the claim script'}))"; }
+CLAIM_RC=1; NEXT_WAIT=0; GRANTED_AT=0
+# claim_step: one request. Sets CLAIM_RC: 0 granted, 1 refused for good, 2 not eligible
+# yet (NEXT_WAIT in seconds), 3 busy or unknown (nothing to do but try again).
+claim_step() {
+  local out http nonce reason retry
+  nonce="$(pending_nonce)"; [ -z "$nonce" ] && nonce="$(now_ms)"
+  out=$(claim_once "$nonce")
+  http=$(field http "$out"); reason=$(field reason "$out"); retry=$(field retryAfterSeconds "$out")
+  case "$out" in
     # a request the faucet wants changed (bad signature, previous grant never spent) never succeeds by waiting
-    case "$out" in *'"action": "fix_request"'*|*'"action":"fix_request"'*|*'"action": "report_to_operator"'*|*'"action":"report_to_operator"'*)
-      log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}"; return 1 ;;
+    *fix_request*|*report_to_operator*) set_pending ""; CLAIM_RC=1
+      log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}"; return ;;
+  esac
+  case "$http" in
+    200) set_pending ""; GRANTED_AT=$(date +%s); CLAIM_RC=0
+         log "{\"step\":\"claim\",\"result\":\"granted\",\"nonce\":\"$nonce\",\"answer\":$out}" ;;
+    401|400|403|404) set_pending ""; CLAIM_RC=1
+         log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}" ;;
+    429) # the wallet's own limit, a cooldown, or the shared cap: wait, then ask again with the same nonce
+         set_pending "$nonce"; CLAIM_RC=2
+         [ -z "$retry" ] && retry=60
+         NEXT_WAIT=$(( retry + 45 ))
+         log "{\"step\":\"claim\",\"result\":\"waiting\",\"reason\":\"$reason\",\"wait_seconds\":$NEXT_WAIT,\"nonce\":\"$nonce\"}" ;;
+    *) case "$out" in
+         *busy*|*Busy*|*transfer_failed*)   # nothing was paid; the next attempt signs a higher nonce
+           set_pending ""; CLAIM_RC=3 ;;
+         *) set_pending "$nonce"; CLAIM_RC=3   # unknown outcome: same nonce next time
+           log "{\"step\":\"claim\",\"result\":\"unknown\",\"nonce\":\"$nonce\",\"http\":$http,\"error\":\"$(field error "$out")\"}" ;;
+       esac ;;
+  esac
+}
+# do_claim: 0 granted, 1 refused for good, 2 not eligible yet (NEXT_WAIT), 3 still busy
+do_claim() {
+  local tries=0 short_wait
+  while :; do
+    claim_step
+    case "$CLAIM_RC" in
+      0|1) return "$CLAIM_RC" ;;
+      2) # a short wait is taken here; a long one is left to the caller
+         [ "$NEXT_WAIT" -le 900 ] && sleep_until $(( $(date +%s) + NEXT_WAIT )) || return 2 ;;
+      3) tries=$(( tries + 1 ))
+         [ "$tries" -ge "$MAX_TRIES" ] && { log "{\"step\":\"claim\",\"result\":\"gave_up_for_now\",\"tries\":$tries}"; return 3; }
+         [ $(( tries % 10 )) -eq 0 ] && log "{\"step\":\"claim\",\"result\":\"still_trying\",\"tries\":$tries}"
+         sleep $(( 45 + RANDOM % 31 )) ;;
     esac
-    log "{\"step\":\"claim\",\"result\":\"pending\",\"try\":$tries,\"nonce\":\"$nonce\",\"answer\":$out}"
-    # Official agent guide (2026-12-01): a faucet_busy refusal or transfer_failed paid
-    # nothing and its nonce may be recorded as failed, so wait, then sign a higher nonce.
-    # An unknown outcome (indexer unavailable, grant pending, signing held) keeps the nonce.
-    case "$out" in *busy*|*Busy*|*transfer_failed*)
-      nonce=$(python -I -c "import time; print(int(time.time()*1000))") ;;
-    esac
-    # a refusal for cooldown or daily cap gives a wait; anything else gets a short retry
-    [ "$sleep_s" -lt 90 ] && sleep_s=90
-    sleep "$sleep_s"
   done
-  log "{\"step\":\"claim\",\"result\":\"unresolved\",\"nonce\":\"$nonce\"}"
-  return 1
 }
 
 # ---------------------------------------------------------------- spend
-# spend <escrow>: 0 when the session settled cooperatively
-spend() {
-  local escrow="$1" out settled tries
-  for tries in 1 2 3 4 5; do
-    out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -MaxFlop "$escrow" 2>&1 | tr -d '\r' | python -I -c "import json,sys
+# spend_one <escrow> <miner> <endpoint> <model>:
+#   0 settled, 1 failed before any channel existed, 2 a channel was opened but did not settle
+spend_one() {
+  local escrow="$1" miner="$2" endpoint="$3" model="$4" out tries
+  for tries in 1 2 3; do
+    out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" 2>&1 | tr -d '\r' | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{'); j=t.rfind('}')
 try: print(json.dumps(json.loads(t[i:j+1])))
-except Exception: print(json.dumps({'ok':False,'code':'NO_OUTPUT'}))")
-    settled=$(echo "$out" | python -I -c "import json,sys; d=json.loads(sys.stdin.read()); print('yes' if d.get('settle_tx') else 'no')")
-    if [ "$settled" = "yes" ]; then
-      log "{\"step\":\"spend\",\"result\":\"settled\",\"escrow\":$escrow,\"try\":$tries,\"channel\":\"$(echo "$out" | python -I -c "import json,sys; print(json.loads(sys.stdin.read()).get('channel'))")\",\"settle_tx\":\"$(echo "$out" | python -I -c "import json,sys; print(json.loads(sys.stdin.read()).get('settle_tx'))")\"}"
+except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
+    if [ -n "$(field settle_tx "$out")" ]; then
+      log "{\"step\":\"spend\",\"result\":\"settled\",\"miner\":\"$miner\",\"escrow\":$escrow,\"channel\":\"$(field channel "$out")\",\"settle_tx\":\"$(field settle_tx "$out")\"}"
       return 0
     fi
-    log "{\"step\":\"spend\",\"result\":\"failed\",\"escrow\":$escrow,\"try\":$tries,\"answer\":$out}"
-    # a channel that was opened but did not settle keeps its escrow until it refunds: stop here
-    echo "$out" | grep -q '"channel": "0x' && return 1
-    sleep 60
+    log "{\"step\":\"spend\",\"result\":\"failed\",\"miner\":\"$miner\",\"escrow\":$escrow,\"try\":$tries,\"answer\":$out}"
+    [ -n "$(field channel "$out")" ] && return 2
+    case "$out" in *RPC\ unreachable*|*timed\ out*) sleep 60 ;; *) return 1 ;; esac
   done
   return 1
 }
+# do_spend: 0 all spent that can be, 1 stopped (a channel is open and unsettled)
 do_spend() {
-  local free avail escrow n
+  local free avail escrow n name min miner endpoint model rc
   for n in $(seq 1 "$MAX_SESSIONS"); do
-    free=$(python -I -c "import json,sys; print(json.loads(sys.stdin.read()).get('free',0))" <<< "$(state)")
-    avail=$(python -I -c "print(round($free-0.02, 6))")
-    if python -I -c "import sys; sys.exit(0 if $avail >= $MIN_ESCROW else 1)"; then :; else
-      log "{\"step\":\"spend\",\"result\":\"done\",\"free\":$free,\"left_below_min\":true}"; return 0
+    free=$(field free "$(state)"); avail=$(python -I -c "print(round($free-0.02, 6))")
+    if python -I -c "import sys; sys.exit(0 if $avail < $MIN_ESCROW else 1)"; then
+      log "{\"step\":\"spend\",\"result\":\"done\",\"free\":$free}"; return 0
     fi
     if python -I -c "import sys; sys.exit(0 if $avail <= $MAX_ESCROW + 0.001 else 1)"; then escrow=$avail
     elif python -I -c "import sys; sys.exit(0 if $avail - $MAX_ESCROW >= $MIN_ESCROW else 1)"; then escrow=$MAX_ESCROW
     else escrow=$(python -I -c "print(round($avail - $MIN_ESCROW - 0.01, 6))")
     fi
-    spend "$escrow" || { log "{\"step\":\"spend\",\"result\":\"stopped\"}"; return 1; }
+    rc=1
+    for cand in $MINERS; do
+      IFS='|' read -r name min miner endpoint model <<< "$cand"
+      python -I -c "import sys; sys.exit(0 if $escrow >= $min else 1)" || continue
+      spend_one "$escrow" "$miner" "$endpoint" "$model"; rc=$?
+      [ "$rc" -ne 1 ] && break
+    done
+    [ "$rc" -eq 0 ] || { log "{\"step\":\"spend\",\"result\":\"stopped\"}"; return 1; }
   done
-  log "{\"step\":\"spend\",\"result\":\"done\",\"free\":$(python -I -c "import json,sys; print(json.loads(sys.stdin.read()).get('free',0))" <<< "$(state)")}"
+  log "{\"step\":\"spend\",\"result\":\"done\",\"free\":$(field free "$(state)")}"
 }
 
 # ---------------------------------------------------------------- main
-s=$(state)
-lag=$(python -I -c "import json,sys; print(json.loads(sys.stdin.read()).get('lag',99999))" <<< "$s")
-if [ -z "$lag" ] || [ "$lag" = "99999" ] || [ "$lag" -gt "$GATE_LAG" ]; then
-  log "{\"step\":\"gate\",\"result\":\"stop\",\"state\":$s}"; exit 1
+run_cycle() {
+  local s lag rc
+  s=$(state); lag=$(field lag "$s")
+  if [ -z "$lag" ] || [ "$lag" -gt "$GATE_LAG" ]; then
+    log "{\"step\":\"gate\",\"result\":\"wait\",\"state\":$s}"; return 2
+  fi
+  [ "$SPEND_ONLY" = 1 ] || { do_claim; rc=$?; [ "$rc" -eq 0 ] || return "$rc"; }
+  do_spend
+}
+acquire_lock || exit 3
+log "{\"step\":\"start\",\"mode\":\"$([ "$DAEMON" = 1 ] && echo daemon || echo once)\",\"pid\":$$}"
+if [ "$DAEMON" = 0 ]; then
+  run_cycle; exit $?
 fi
-log "{\"step\":\"gate\",\"result\":\"ok\",\"state\":$s}"
-[ "$SPEND_ONLY" = 1 ] || do_claim || { log "{\"step\":\"claim\",\"result\":\"no_grant_going_to_spend\"}"; }
-do_spend
+while :; do
+  run_cycle; rc=$?
+  case "$rc" in
+    0) sleep_until $(( GRANTED_AT + CLAIM_COOLDOWN )) ;;   # granted and spent: next grant in 24 hours
+    2) sleep_until $(( $(date +%s) + NEXT_WAIT )) ;;       # not eligible yet
+    1) sleep 1800 ;;                                       # refused for good, or a channel is open and unsettled
+    *) sleep 120 ;;                                        # busy, gate or RPC problem: try again shortly
+  esac
+done

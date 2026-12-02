@@ -733,6 +733,17 @@
    "agent": "88248.75065089067 across 11357 accounts",
    "minerInference": "75011.43805325706 across 457 accounts",
    "second": "0"
+  },
+  "supply_20261202T0340Z": {
+   "agent": "600447.50 across 47157 accounts (one account holds 158964.80)",
+   "minerInference": "510597.36 across 633 accounts",
+   "minerBlockReward": "0"
+  },
+  "our_rank_20261202": {
+   "vouchers": 19.89,
+   "rank": 2629,
+   "of": 47157,
+   "share": "0.0033%"
   }
  },
  "testnet_scored_sessions_20261201": [
@@ -762,5 +773,11 @@
    "verified_turns": 1
   }
  ],
- "testnet_scored_sessions_20261201_note": "agent voucher balance after both: 19.89 (assets.account for the agent instrument); wallet balance 3.0017 FLOP; earlier sessions (11-27, 11-29, 11-30 04:56 UTC) settled before block 448,897 and earned no vouchers"
+ "testnet_scored_sessions_20261201_note": "agent voucher balance after both: 19.89 (assets.account for the agent instrument); wallet balance 3.0017 FLOP; earlier sessions (11-27, 11-29, 11-30 04:56 UTC) settled before block 448,897 and earned no vouchers",
+ "testnet_claim_20261201_failed": {
+  "what": "the daily faucet grant never landed on 2026-12-01",
+  "evidence": "agent_daily.log: 236 x HTTP 503 Faucet busy between 03:46 and 09:02 UTC, two 429 address_cooldown answers (retry in 104 min at 03:06, 65 min at 03:46), six 502; the session ended at 09:02 UTC and the background script was stopped with it",
+  "cause": "the faucet admits claims through a 28-slot queue drained 14 at a time; admission is by luck and was limited on purpose (flop-labs/network#2203; official X 2026-12-01)",
+  "effect": "no grant and no spend that day; vouchers stayed at 19.89, balance 3.0017 FLOP"
+ }
 }
