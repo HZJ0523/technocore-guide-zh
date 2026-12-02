@@ -33,7 +33,7 @@
 #   bash agent_daily.sh              one cycle in the foreground (gives up on busy after --max-tries)
 #   bash agent_daily.sh --daemon     run cycles forever: after a grant, wait out the
 #                                    24-hour cooldown, then claim and spend again
-#   options: --spend-only  --max-escrow 9.99  --min-escrow 3.5  --max-tries 240
+#   option:  --spend-only      spend what the wallet holds and do not claim
 # Files (all gitignored): agent_daily.log (one JSON line per step), agent_state.json
 # (pending nonce), agent_granted_at (epoch seconds of the last grant),
 # agent_daily.lock (prevents two runs at once).
@@ -43,7 +43,6 @@ LOG="$ROOT/agent_daily.log"
 STATE="$ROOT/agent_state.json"
 LOCK="$ROOT/agent_daily.lock"
 GRANTED="$ROOT/agent_granted_at"
-WALLET=5ED4bNNKCq6miyYyyeURuNWpirECfuDxt465aAtEY1VwQoZY
 MAX_ESCROW=9.99
 MIN_ESCROW=3.5
 RESERVE=0.10                # FLOP kept back for the transaction fee and the 0.01 existential deposit
@@ -59,9 +58,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --daemon) DAEMON=1 ;;
     --spend-only) SPEND_ONLY=1 ;;
-    --max-escrow) MAX_ESCROW="$2"; shift ;;
-    --min-escrow) MIN_ESCROW="$2"; shift ;;
-    --max-tries) MAX_TRIES="$2"; shift ;;
   esac
   shift
 done

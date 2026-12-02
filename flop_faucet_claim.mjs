@@ -48,7 +48,7 @@ function promptMasked(label) {
   return new Promise((resolve, reject) => {
     const stdin = process.stdin;
     if (!stdin.isTTY) {
-      // Piped input: one line, the password. Used by flop_faucet_claim.ps1.
+      // Piped input: one line, the password. Used by flop_faucet_claim_direct.ps1.
       readAllStdin().then(resolve, reject);
       return;
     }

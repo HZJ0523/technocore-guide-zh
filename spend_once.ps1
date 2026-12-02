@@ -10,14 +10,21 @@
 #             (--max-duration below 1200 s made the attestation stale).
 # -Via offer: open against a signed offer the miner published to the official mailbox;
 #             the miner has consented and the offer supplies the channel's window.
-# The caller passes the miner, endpoint and model every time; the defaults are the
-# miner that welcomed outside buyers in flop-labs/network#1338 on 2026-11-26, which
-# stopped acknowledging reliably by 2026-12-02.
+# The miner, endpoint, model and escrow are required: a default miner went stale within
+# hours on 2026-12-02.
 param(
-    [string]$Miner = '5E7UL5m78rSv2wkbijywrbCL94sE1NswpVCTtYT4dRZZtEA5',
-    [string]$Endpoint = 'https://antju2.5-am.fr',
-    [string]$Model = 'qwen/qwen3-14b',
-    [string]$MaxFlop = '3.5',
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$Miner,
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$Endpoint,
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$Model,
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$MaxFlop,
     [int]$MaxTokens = 32,
     [ValidateSet('force', 'offer')][string]$Via = 'force'
 )

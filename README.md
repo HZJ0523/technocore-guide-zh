@@ -42,6 +42,23 @@ Agent DID: `did:key:z6MksWUe7FV2x68VRerNQFkjSzv8KRrTp212wRTnqP1FE7Ty`
 
 另含 `testnet-runbook.md` — 测试网开闸首日操作手册(领水、首笔消费、证据留痕、防骗)。
 
+## 仓库其余文件
+
+2026-11 起本仓库同时放着 FLOP 测试网 agent 线的工作文件(钱包密钥、密码、日志都不入库):
+
+| 文件 | 用途 |
+|---|---|
+| `tasks.md` | 每日清单与变更日志 |
+| `technocore-evidence.json` | 参与证据(Technocore 与测试网) |
+| `agent_daily.sh`、`start_agent_daemon.ps1`、`agent_daily_selftest.sh` | agent 线守护进程:领水、花掉、记账 |
+| `pick_miners.py`、`spend_once.ps1`、`channel_lookup.js` | 选矿工、开一笔会话、按 id 查通道 |
+| `flop_faucet_claim.mjs`、`flop_faucet_claim_direct.ps1`、`set_keystore_password.ps1` | 领水请求与密码托管 |
+| `channel_state.js`、`voucher_stats.js` | 链上状态与 voucher 排名 |
+| `watch_testnet.sh`、`page-hashes.txt`、`docs_dates.py`、`docs-dates.txt` | 官方页面与文档的变更监视 |
+| `technocore.ps1` | Technocore DID 命令行包装 |
+| `contribution-proof*.json` | 贡献证明 |
+| `archive/` | 过去阶段的草稿,仅留档 |
+
 ## 上游归属(遵循官方翻译政策)
 
 本指南为中文整理,依据上游实测与文档:

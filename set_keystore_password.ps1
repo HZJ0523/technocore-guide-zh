@@ -3,8 +3,8 @@
 # The password is read with the masked prompt and written DPAPI-encrypted
 # (DataProtectionScope CurrentUser) to %USERPROFILE%\.flop\keystore-pass.bin —
 # outside this repository, decryptable only by this Windows account on this machine.
-# flop_faucet_claim.ps1 picks the file up automatically when it exists; without it
-# the script prompts as before.
+# flop_faucet_claim_direct.ps1 and spend_once.ps1 (so the agent daemon too) read the
+# file; without it they fail.
 #
 # Revoke: delete the file (Remove-Item $env:USERPROFILE\.flop\keystore-pass.bin).
 #
