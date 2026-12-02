@@ -14,6 +14,9 @@
 #   FLOP_IGNORE_FAUCET=1      ignore the faucet status (IP cooldown, flapping)
 #   FLOP_IGNORE_GW_HEALTH=1   ignore gateway /health (follows miner offer renewal)
 #   FLOP_IGNORE_GW_MODELS=1   ignore the gateway model count (flaps 0 <-> 8)
+#   FLOP_ONCE=1               read once, compare with page-hashes.txt and exit (daily
+#                              check when no watch is running); FLOP_UPDATE=1 stores
+#                              the values read now as the new baseline
 # The script lives in the repository; @polkadot is not needed.
 MAX=${FLOP_MAXCYCLES:-150}
 INT=${FLOP_INTERVAL:-45}
@@ -55,7 +58,7 @@ faucet_changed() { local v1 v2
   sleep 20; v2=$(faucet_status); [ -n "$v2" ] && [ "$v2" != "unknown" ] && [ "$v2" != "$steady" ] || return 1
   echo "CHANGED $(date -u +%H:%M:%S) UTC source=faucet_status $steady -> $v2 (next steady baseline: $v2)"; return 0; }
 
-srcs="rules_t|https://flop.finance/testnet/ rules_a|https://flop.finance/airdrop/ services|https://flop.finance/services/ olinks|https://docs.flop.network/docs/official-links guide|https://flop.network/llms.txt llms_t|https://docs.flop.network/llms.txt?network=testnet nt|https://docs.flop.network/docs/network-testnet faq|https://docs.flop.network/docs/testnet-and-timeline?network=testnet miner_t|https://docs.flop.network/docs/run-miner?network=testnet ops|https://docs.flop.network/operators?network=testnet releases|https://flop.network/releases.json"
+srcs="rules_t|https://flop.finance/testnet/ rules_a|https://flop.finance/airdrop/ services|https://flop.finance/services/ olinks|https://docs.flop.network/docs/official-links guide|https://flop.network/llms.txt llms_t|https://docs.flop.network/llms.txt?network=testnet nt|https://docs.flop.network/docs/network-testnet faq|https://docs.flop.network/docs/testnet-and-timeline?network=testnet miner_t|https://docs.flop.network/docs/run-miner?network=testnet ops|https://docs.flop.network/operators?network=testnet chat_guide|https://chat.flop.network/guide releases|https://flop.network/releases.json"
 declare -A base
 for try in 1 2 3 4 5 6; do
   for s in $srcs; do n=${s%%|*}; u=${s#*|}; [ -z "${base[$n]:-}" ] && base[$n]=$(pagehash "$u"); done
