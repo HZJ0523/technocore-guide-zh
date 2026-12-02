@@ -779,5 +779,94 @@
   "evidence": "agent_daily.log: 236 x HTTP 503 Faucet busy between 03:46 and 09:02 UTC, two 429 address_cooldown answers (retry in 104 min at 03:06, 65 min at 03:46), six 502; the session ended at 09:02 UTC and the background script was stopped with it",
   "cause": "the faucet admits claims through a 28-slot queue drained 14 at a time; admission is by luck and was limited on purpose (flop-labs/network#2203; official X 2026-12-01)",
   "effect": "no grant and no spend that day; vouchers stayed at 19.89, balance 3.0017 FLOP"
+ },
+ "testnet_claim_20261202": {
+  "when": "2026-12-02 06:31:35 UTC",
+  "amount": 10,
+  "tier": "anon_agent",
+  "tx": "0x07277bbe69cb0e094fd68fb0cee6d085aefc5e52701472441275535e632060ed",
+  "requests_before": "about 320 refusals over 2026-12-01 and 12-02 at one request every 60 to 97 seconds, then 18 at about three a minute over six minutes",
+  "after": "about 25 requests in ten minutes with the grant still unspent drew an hour of 429 answers without a reason code; from 08:46 UTC the faucet answered ip_cooldown until 2026-12-03 06:32 UTC"
+ },
+ "testnet_scored_sessions_20261202": [
+  {
+   "when": "2026-12-02 09:31:54 UTC",
+   "escrow": 9.341675,
+   "miner": "5HJzak1d3B4Vot1dY7SSxeeho9fCTb1Q9cUArCficFbZC1d8",
+   "endpoint": "https://gpu10.miningflop.com",
+   "model": "qwen/qwen3-14b",
+   "open_tx": "0x097300200584a14635aefc45a8009038baac793529fbccdc1bbdbfaeca9b091b",
+   "open_block": 587223,
+   "channel": "0x01482513c0fc08a84909d9bada2c9e23be12b70765bf5796d3109347279ae19e",
+   "settle_tx": "0x0ee135442e1c3ca616559c7eb4192e3d5fb8a33cb6f4cfa60cea81a63c637ed6",
+   "cooperative": true,
+   "verified_turns": 1,
+   "open_fee": 0.014557474262450028,
+   "agent_vouchers_after": 29.231675
+  }
+ ],
+ "testnet_failed_opens_20261202": [
+  {
+   "when": "2026-12-02 06:33:24 UTC",
+   "miner": "5DLsRjWfg3YkLyz8zjGwJSzicrXCzTTsAHK5CBSjZHXCxFeX",
+   "escrow": 9.471735,
+   "outcome": "miner never acknowledged; expired by expireForceOpen at 06:45:09 UTC and refunded",
+   "fees": 0.04006
+  },
+  {
+   "when": "2026-12-02 09:33:35 UTC",
+   "tx": "0x25df9d1acc4947ce93717e3f9cb90c7aaaf26ee13396091499aeb6d5046275e9",
+   "miner": "5HpoaTmjVq19r7bDob1xtW2a59446TxbQEfY52284gFARgHk",
+   "escrow": 3.585443,
+   "outcome": "ExtrinsicFailed on chain (block 587668); the CLI reported the outcome as unknown",
+   "fee": 0.022021748176709623,
+   "cause": "escrow plus fee left less than the 0.01 FLOP existential deposit"
+  },
+  {
+   "when": "2026-12-02 13:51:05 UTC",
+   "tx": "0x9f40a52de79bad24ddfdaf7e2f61632ff3b988a4772cb05e9011126306cf3fe6",
+   "miner": "5DwHFfE9CkCkScxR1X1oXZEo2YBJT2k3PZANn9VhxGsdtg83",
+   "escrow": 3.563421,
+   "outcome": "ExtrinsicFailed on chain (block 602057); the CLI reported the outcome as unknown",
+   "fee": 0.07527666133604607,
+   "cause": "escrow plus fee exceeded the balance"
+  },
+  {
+   "when": "2026-12-02 14:24 UTC",
+   "miner": "5HHGMQ3rFK2yDTHtgm7LYuF8TRhseTHFLvzMtNCbMnUmbUxV",
+   "escrow": 3.408144,
+   "via": "offer",
+   "outcome": "computeChannel.MinerCapacityFullyReserved: D-0542",
+   "fee": 0.1506651199308581
+  }
+ ],
+ "testnet_official_update_20261202": {
+  "post": "https://x.com/flop_labs/status/2128046738057605554",
+  "when": "2026-12-02 08:40:54 UTC",
+  "points": [
+   "faucet: a much higher daily limit; two pools, one for new wallets and one for wallets that already used test FLOP",
+   "a free public inference API (not scored for agents); Flop Chat; free compute for brokers; larger models",
+   "no self-mining during Testnet (agents cannot send inference to a miner of their own or choosing; reports differ on the wording)",
+   "inference settles at a fixed network price; test FLOP top-ups for active miners; lower settlement fees to follow",
+   "validator node 1.1.0-4dd8afa11b2"
+  ],
+  "seen_on_chain_and_faucet": "faucet /limits: agent.pools ordinaryStarter 900000 / refill 10000000 / chatStarter 100000 FLOP per 24 h, minimumRefillSpendFlop 0.5, pendingGrants 57; the direct session of 09:31 UTC still issued vouchers; the rules page still says spend to a miner under common control is not credited"
+ },
+ "testnet_voucher_snapshot_20261202_1429utc": {
+  "agent_supply": 912691.39,
+  "agent_holders": 69194,
+  "top10_share": 0.303,
+  "largest_accounts": [
+   158964.8,
+   78595.0,
+   13425.0,
+   6927.0,
+   4764.13
+  ],
+  "ours": 29.231675,
+  "our_rank": 492,
+  "our_share": 0.000032,
+  "miner_inference_supply": 776370.38,
+  "miner_block_reward_supply": 0
  }
 }

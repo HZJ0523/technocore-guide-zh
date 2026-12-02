@@ -12,4 +12,5 @@ cli/
 
 agent_daily.log
 agent_state.json
+agent_granted_at
 agent_daily.lock

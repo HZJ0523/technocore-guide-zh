@@ -34,7 +34,11 @@ faucet_config() { curl -s -m 12 https://faucet.flop.network/limits | python -c "
 try: d=json.loads(sys.stdin.buffer.read().decode('utf-8','ignore'))
 except Exception: print(''); sys.exit()
 f=d.get('faucet',{})
-cfg={k:f.get(k) for k in ('anonymous','linked','agent','perClient')}
+# agent.pools (since 2026-12-02) holds the usage of the daily grant pools and changes
+# with every grant; only its limits belong in a rule fingerprint.
+agent={k:v for k,v in (f.get('agent') or {}).items() if k!='pools'}
+agent['poolLimits']={k:v.get('limitFlop') for k,v in ((f.get('agent') or {}).get('pools') or {}).items()}
+cfg={k:f.get(k) for k in ('anonymous','linked','perClient')}; cfg['agent']=agent
 cfg['dailyCapLimit']=(f.get('dailyCap') or {}).get('limitFlop')
 print(hashlib.sha256(json.dumps(cfg,sort_keys=True).encode()).hexdigest()[:12])" 2>/dev/null; }
 gw_health() { jget "$GW/health" "str(d.get('status'))+'|connected='+str(d.get('connected'))"; }
@@ -62,6 +66,23 @@ for try in 1 2 3 4 5 6; do
   [ -z "${base[fcfg]:-}" ] && miss=1
   [ "$miss" = 0 ] && break; sleep 5
 done
+# FLOP_ONCE=1: compare the values read now with page-hashes.txt and exit, for the daily
+# check after a restart (the watch itself only compares with its own start). Add
+# FLOP_UPDATE=1 to store the values read now as the new baseline.
+if [ -n "${FLOP_ONCE:-}" ]; then
+  list="$(dirname "$0")/page-hashes.txt"; touch "$list"; out=""
+  for k in $(echo "$srcs" | tr ' ' '\n' | cut -d'|' -f1) fcfg; do
+    old=$(awk -v k="$k" '$1==k{print $2}' "$list")
+    [ -n "${base[$k]:-}" ] && [ "${base[$k]}" != "$old" ] && out="$out
+CHANGED $k ${old:-none} -> ${base[$k]}"
+  done
+  if [ -n "$out" ]; then echo "${out#
+}"; else echo "unchanged ($(date -u +%H:%M) UTC)"; fi
+  if [ -n "${FLOP_UPDATE:-}" ]; then
+    : > "$list"; for k in $(echo "$srcs" | tr ' ' '\n' | cut -d'|' -f1) fcfg; do echo "$k ${base[$k]:-}" >> "$list"; done
+  fi
+  exit 0
+fi
 [ -z "$steady" ] && steady=daily_cap_reached
 echo "armed $(date -u +%H:%M:%S) UTC baseline: faucet_steady=$steady faucet_config=${base[fcfg]:-?} gateway=${base[gwh]:-?} models=${base[gwm]:-?} guide=${base[guide]:-?} miner_t=${base[miner_t]:-?} releases=${base[releases]:-?}"
 for i in $(seq 1 "$MAX"); do

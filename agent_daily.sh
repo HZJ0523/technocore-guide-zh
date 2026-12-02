@@ -6,15 +6,21 @@
 #
 # One cycle, run with the stored keystore password (DPAPI blob, no prompt):
 #   1. RPC gate : finalized head within GATE_LAG blocks of best, else wait
-#   2. Claim    : the daily faucet grant
+#   2. Claim    : the daily faucet grant (skipped while an earlier grant is unspent)
 #   3. Spend    : direct force sessions on independent miners until what is left is
-#                 below every miner's minimum escrow (usually two sessions a day)
+#                 below MIN_ESCROW (usually two sessions a day)
 #
 # The faucet answers `faucet_busy` ("The claim queue is full") to most requests: its
 # queue holds 28 claims and is drained 14 at a time, so a claim lands by arriving in
-# the short moment a slot is free. Keep trying, about once a minute with a jittered
-# interval so the attempts do not lock onto the drain cycle, and stay under
-# Cloudflare's per-IP limit (about 6 requests a minute, error 1015).
+# the short moment a slot is free. Each request has the same small chance, so the odds
+# per day grow with the number of requests: about 320 refusals in a row at one request
+# every 60 to 97 seconds (2026-12-01 and 12-02), then a grant within seven minutes at
+# about three a minute (2026-12-02 06:31 UTC). The pace has a ceiling: about 25 claims
+# within ten minutes from one IP drew an hour of 429 answers without a reason code on
+# 2026-12-02, while one claim a minute never did. So the daemon asks about one and a
+# half times a minute, with a jittered interval so the attempts do not lock onto the
+# drain cycle, and drops to one a minute for the rest of its run after the first such
+# answer. The faucet's own answer to `faucet_busy` is `Retry-After: 1`.
 #
 # Nonce rules (official agent guide, 2026-12-01):
 #   - unknown outcome (timeout, lost answer, 502, indexer unavailable, grant pending)
@@ -29,18 +35,23 @@
 #                                    24-hour cooldown, then claim and spend again
 #   options: --spend-only  --max-escrow 9.99  --min-escrow 3.5  --max-tries 240
 # Files (all gitignored): agent_daily.log (one JSON line per step), agent_state.json
-# (pending nonce), agent_daily.lock (prevents two runs at once).
+# (pending nonce), agent_granted_at (epoch seconds of the last grant),
+# agent_daily.lock (prevents two runs at once).
 # Do not edit the file while a run is in progress: bash reads it line by line.
 ROOT=/e/flop
 LOG="$ROOT/agent_daily.log"
 STATE="$ROOT/agent_state.json"
 LOCK="$ROOT/agent_daily.lock"
+GRANTED="$ROOT/agent_granted_at"
 WALLET=5ED4bNNKCq6miyYyyeURuNWpirECfuDxt465aAtEY1VwQoZY
 MAX_ESCROW=9.99
 MIN_ESCROW=3.5
+RESERVE=0.10                # FLOP kept back for the transaction fee and the 0.01 existential deposit
 GATE_LAG=60
 MAX_SESSIONS=3
 MAX_TRIES=240
+BUSY_MIN=28                 # seconds before the next claim after faucet_busy, plus 0 to 6
+SLOW_BUSY_MIN=55            # the same after a limiter in front of the faucet refused us
 CLAIM_COOLDOWN=86460        # faucet cooldownSeconds 86400 plus a margin, counted from the grant
 DAEMON=0
 SPEND_ONLY=0
@@ -54,45 +65,28 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-# Fallback miners, used only when the community index cannot be read:
-# name|min escrow|miner account|session endpoint|model slug (terms read 2026-12-02 04:23 UTC;
-# every one of them accepts a force-open).
-FALLBACK_MINERS="div-02|3.00|5CURWY8CRR5EB7pfkGX7DcLgECKTVhaa9X7KP1fBtwL8Vn14|https://div-02.trenddddd.com|qwen/qwen3-14b
-neuf-05|3.00|5EF4pVjyGAxeKqQNs4Ht6JqsvkRtrafpejdYvT3ozZ33U9et|https://neuf-05.trenddddd.com|qwen/qwen3-14b
-ada-01|3.00|5DFXhphe81gqaorybS3iKA4VTVLFqBJvrs8QeGK52NXfm9JQ|https://ada-01.trenddddd.com|qwen/qwen3-14b
-degenerd-m4|3.10|5GWUzoduj8GdNp7qv44TF5P6cRxHoJNAd2STJGQzNfjxn33p|https://m4.degenerd.duckdns.org|qwen/qwen3-4b"
-# pick_miners <escrow>: the four least-loaded ready miners from the community index
-# (https://flopmesh.com/api/miners) that accept a force-open and this escrow. Miners change
-# their terms from day to day, so the list is read at spend time. The CLI still checks the
-# miner's signed info proof before paying. Prints nothing when the index is unreachable.
-pick_miners() { curl -s -m 15 https://flopmesh.com/api/miners | python -I -c "
-import json,sys
-escrow=float(sys.argv[1])
-try: rows=json.load(sys.stdin).get('data',[])
-except Exception: sys.exit(0)
-def num(x):
-    try: return float(x)
-    except Exception: return 99.0
-ok=[m for m in rows if m.get('ready') and not m.get('offerOnly') and not m.get('gasPaused')
-    and num(m.get('minEscrowFlop'))<=escrow and '.ts.net' not in (m.get('endpoint') or '')
-    and (m.get('in_progress') or 0)<=12]
-ok.sort(key=lambda m:((m.get('in_progress') or 0)+(m.get('waiting') or 0), m.get('latencyMs') or 0))
-for m in ok[:4]:
-    print('|'.join([m['name'],'%.2f'%num(m.get('minEscrowFlop')),m['miner'],m['endpoint'],m['model']]))
-" "$1"; }
 
 log() { python -I -c "import json,sys,datetime
 print(json.dumps({'ts':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),**json.loads(sys.argv[1])}))" "$1" >> "$LOG"; }
+# field <key> <json>: one value of a JSON line, with dots for nested keys ("a.b.c");
+# a missing key or a value that is null prints an empty line
 field() { python -I -c "import json,sys
-try: d=json.loads(sys.argv[2]); v=d.get(sys.argv[1]); print('' if v is None else v)
+try:
+    d=json.loads(sys.argv[2])
+    for k in sys.argv[1].split('.'): d=d[k]
+    print('' if d is None else d if isinstance(d,(str,int,float)) else json.dumps(d))
 except Exception: print('')" "$1" "$2"; }
 now_ms() { python -I -c "import time; print(int(time.time()*1000))"; }
-# state: wallet balance and finalized lag as JSON
+# state: wallet balance and finalized lag as JSON, {} when the RPC does not answer
 state() { node "$ROOT/channel_state.js" 2>/dev/null | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{')
 try:
     d=json.loads(t[i:]); print(json.dumps({'free':d['freeFlop'],'lag':int(d['head'])-int(d['finalized']),'spec':d['spec']}))
 except Exception: print('{}')"; }
+# spendable <free balance>: MIN_ESCROW is left once the reserve is held back
+spendable() { python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - $RESERVE >= $MIN_ESCROW else 1)" "${1:-0}"; }
+# granted: epoch seconds of the last grant, 0 when there was none
+granted() { local t; t=$(cat "$GRANTED" 2>/dev/null); case "$t" in ''|*[!0-9]*) t=0 ;; esac; echo "$t"; }
 # sleep_until <epoch seconds>, in short steps so a machine that slept resumes correctly
 sleep_until() { local end=$1 now; while :; do now=$(date +%s); [ $now -ge $end ] && break; sleep $(( (end-now) > 600 ? 600 : (end-now) )); done; }
 acquire_lock() {
@@ -121,7 +115,7 @@ for line in sys.stdin:
     except Exception: d={'error': body[:120]}
     d['http']=code; print(json.dumps(d)); break
 else: print(json.dumps({'http':0,'error':'no answer from the claim script'}))"; }
-CLAIM_RC=1; NEXT_WAIT=0; GRANTED_AT=0
+CLAIM_RC=1; NEXT_WAIT=0
 # claim_step: one request. Sets CLAIM_RC: 0 granted, 1 refused for good, 2 not eligible
 # yet (NEXT_WAIT in seconds), 3 busy or unknown (nothing to do but try again).
 claim_step() {
@@ -135,7 +129,7 @@ claim_step() {
       log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}"; return ;;
   esac
   case "$http" in
-    200) set_pending ""; GRANTED_AT=$(date +%s); CLAIM_RC=0
+    200) set_pending ""; date +%s > "$GRANTED"; CLAIM_RC=0
          log "{\"step\":\"claim\",\"result\":\"granted\",\"nonce\":\"$nonce\",\"answer\":$out}" ;;
     401|400|403|404) set_pending ""; CLAIM_RC=1
          log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}" ;;
@@ -143,18 +137,20 @@ claim_step() {
          set_pending "$nonce"; CLAIM_RC=2
          [ -z "$retry" ] && retry=60
          NEXT_WAIT=$(( retry + 45 ))
-         log "{\"step\":\"claim\",\"result\":\"waiting\",\"reason\":\"$reason\",\"wait_seconds\":$NEXT_WAIT,\"nonce\":\"$nonce\"}" ;;
+         # no reason code: not the faucet but a limiter in front of it, so ask more slowly from now on
+         [ -z "$reason" ] && BUSY_MIN=$SLOW_BUSY_MIN
+         log "{\"step\":\"claim\",\"result\":\"waiting\",\"reason\":\"$reason\",\"wait_seconds\":$NEXT_WAIT,\"nonce\":\"$nonce\",\"answer\":$out}" ;;
     *) case "$out" in
          *busy*|*Busy*|*transfer_failed*)   # nothing was paid; the next attempt signs a higher nonce
            set_pending ""; CLAIM_RC=3 ;;
          *) set_pending "$nonce"; CLAIM_RC=3   # unknown outcome: same nonce next time
-           log "{\"step\":\"claim\",\"result\":\"unknown\",\"nonce\":\"$nonce\",\"http\":$http,\"error\":\"$(field error "$out")\"}" ;;
+           log "{\"step\":\"claim\",\"result\":\"unknown\",\"nonce\":\"$nonce\",\"http\":$http,\"answer\":$out}" ;;
        esac ;;
   esac
 }
 # do_claim: 0 granted, 1 refused for good, 2 not eligible yet (NEXT_WAIT), 3 still busy
 do_claim() {
-  local tries=0 short_wait
+  local tries=0
   while :; do
     claim_step
     case "$CLAIM_RC" in
@@ -164,64 +160,135 @@ do_claim() {
       3) tries=$(( tries + 1 ))
          [ "$tries" -ge "$MAX_TRIES" ] && { log "{\"step\":\"claim\",\"result\":\"gave_up_for_now\",\"tries\":$tries}"; return 3; }
          [ $(( tries % 10 )) -eq 0 ] && log "{\"step\":\"claim\",\"result\":\"still_trying\",\"tries\":$tries}"
-         sleep $(( 45 + RANDOM % 31 )) ;;
+         sleep $(( BUSY_MIN + RANDOM % 7 )) ;;
     esac
   done
 }
 
 # ---------------------------------------------------------------- spend
-# spend_one <escrow> <miner> <endpoint> <model>:
-#   0 settled, 1 failed before any channel existed, 2 a channel was opened but did not settle
+# pick_miners <escrow>: the independent miners worth this escrow, best first, as
+# name|minimum escrow|miner account|session endpoint|model|force (see pick_miners.py:
+# miners that are acknowledging and settling sessions now, with their current terms).
+# Miners change their terms and their health from hour to hour (minimum escrows of
+# 3.0 to 9.5 FLOP were seen on 2026-12-02), so the list is read at spend time. The CLI
+# still checks the miner's signed terms before paying. Prints nothing when no miner
+# qualifies or no index can be read.
+# SKIP: miners whose channel had to be recovered in this run; they are not tried again
+SKIP=""
+pick_miners() { python -I "$ROOT/pick_miners.py" "$1" "$SKIP" 2>/dev/null; }
+# channel_on_chain <channel id>: 0 held by the chain, 1 known not to be, 2 the RPC did
+# not answer (then nothing is known)
+channel_on_chain() {
+  local line
+  line=$(node "$ROOT/channel_lookup.js" "$1" 2>/dev/null | grep '^channel ')
+  case "$line" in ''|*'error'*) return 2 ;; *'not on chain') return 1 ;; esac
+  return 0
+}
+# spend_one <escrow> <miner> <endpoint> <model> <force|offer>:
+#   0 settled, 1 failed before any channel existed and another miner can be tried,
+#   2 a channel may be open and unresolved, 3 a channel was opened, never served and
+#   recovered (the escrow is back): the miner is not to be trusted in this run
+# The public RPC drops connections and sometimes answers with an incomplete registry
+# (2026-12-02: "model must resolve to one verified registry identity" for the same
+# miner and model that resolved a minute later), so those answers are retried on the
+# same miner before it is given up.
 spend_one() {
-  local escrow="$1" miner="$2" endpoint="$3" model="$4" out tries
+  local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome
   for tries in 1 2 3; do
-    out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" 2>&1 | tr -d '\r' | python -I -c "import json,sys
+    out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" 2>&1 | tr -d '\r' | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{'); j=t.rfind('}')
 try: print(json.dumps(json.loads(t[i:j+1])))
 except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
     if [ -n "$(field settle_tx "$out")" ]; then
-      log "{\"step\":\"spend\",\"result\":\"settled\",\"miner\":\"$miner\",\"escrow\":$escrow,\"channel\":\"$(field channel "$out")\",\"settle_tx\":\"$(field settle_tx "$out")\"}"
+      log "{\"step\":\"spend\",\"result\":\"settled\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"channel\":\"$(field channel "$out")\",\"settle_tx\":\"$(field settle_tx "$out")\"}"
       return 0
     fi
-    log "{\"step\":\"spend\",\"result\":\"failed\",\"miner\":\"$miner\",\"escrow\":$escrow,\"try\":$tries,\"answer\":$out}"
-    [ -n "$(field channel "$out")" ] && return 2
-    case "$out" in *RPC\ unreachable*|*timed\ out*) sleep 60 ;; *) return 1 ;; esac
+    log "{\"step\":\"spend\",\"result\":\"failed\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"try\":$tries,\"answer\":$out}"
+    if [ -n "$(field channel "$out")" ]; then
+      outcome=$(field diagnostics.recovery.outcome "$out")
+      if [ "$outcome" = confirmed ]; then return 3; fi
+      # A force-open the miner never acknowledged expires on chain and the escrow comes
+      # back; once the CLI confirms that, the miner is given up. "Open submission
+      # outcome unknown" means the CLI lost the RPC before the answer arrived: on
+      # 2026-12-02 both such opens had been refused on chain and only the fee was gone.
+      # Anything else leaves the escrow locked, and opening more channels would lock more.
+      case "$out" in *outcome\ unknown*)
+        sleep 60; channel_on_chain "$(field channel "$out")"
+        # 1 = known not on chain: another miner can be tried; on chain or unknown: stop
+        [ $? -eq 1 ] && return 1; return 2 ;;
+      esac
+      return 2
+    fi
+    case "$out" in *RPC\ unreachable*|*timed\ out*|*WebSocket\ is\ not\ connected*|*Failed\ WS\ Request*|*must\ resolve\ to\ one\ verified\ registry\ identity*) sleep 60 ;; *) return 1 ;; esac
   done
   return 1
 }
-# do_spend: 0 all spent that can be, 1 stopped (a channel is open and unsettled)
+# plan_session: sizes the next session from the balance on chain and fills ESCROW and
+# CANDIDATES. A session takes everything above the reserve when that fits MAX_ESCROW.
+# Above that, two halves spend more than one session of MAX_ESCROW would (the second
+# half is read from the balance after the first session); the miners' minimum escrows
+# decide, because on 2026-12-02 no miner that was worth a session took a half.
+# Returns 0 ready, 1 nothing left to spend (FREE holds the balance), 2 RPC down,
+# 3 no miner for this escrow.
+plan_session() {
+  local free avail half
+  ESCROW= CANDIDATES= FREE=
+  free=$(field free "$(state)")
+  [ -z "$free" ] && return 2
+  spendable "$free" || { FREE=$free; return 1; }
+  avail=$(python -I -c "print(round($free-$RESERVE, 6))")
+  if python -I -c "import sys; sys.exit(0 if $avail <= $MAX_ESCROW + 0.001 else 1)"; then
+    ESCROW=$avail; CANDIDATES=$(pick_miners "$ESCROW"); [ -n "$CANDIDATES" ] || return 3; return 0
+  fi
+  if python -I -c "import sys; sys.exit(0 if $avail <= 2 * $MAX_ESCROW else 1)"; then
+    half=$(python -I -c "print(round($avail/2 - 0.000001, 6))")
+    CANDIDATES=$(pick_miners "$half"); [ -n "$CANDIDATES" ] && { ESCROW=$half; return 0; }
+  fi
+  ESCROW=$MAX_ESCROW; CANDIDATES=$(pick_miners "$ESCROW"); [ -n "$CANDIDATES" ] || return 3
+  return 0
+}
+# do_spend: 0 all spent that can be, 1 stopped (no miner, RPC down, or a channel may be
+# open and unresolved)
 do_spend() {
-  local free avail escrow n name min miner endpoint model rc
+  local rc cand name min miner endpoint model via n
   for n in $(seq 1 "$MAX_SESSIONS"); do
-    free=$(field free "$(state)"); avail=$(python -I -c "print(round($free-0.02, 6))")
-    if python -I -c "import sys; sys.exit(0 if $avail < $MIN_ESCROW else 1)"; then
-      log "{\"step\":\"spend\",\"result\":\"done\",\"free\":$free}"; return 0
-    fi
-    if python -I -c "import sys; sys.exit(0 if $avail <= $MAX_ESCROW + 0.001 else 1)"; then escrow=$avail
-    elif python -I -c "import sys; sys.exit(0 if $avail - $MAX_ESCROW >= $MIN_ESCROW else 1)"; then escrow=$MAX_ESCROW
-    else escrow=$(python -I -c "print(round($avail - $MIN_ESCROW - 0.01, 6))")
-    fi
+    plan_session; rc=$?
+    case "$rc" in
+      1) log "{\"step\":\"spend\",\"result\":\"done\",\"free\":\"$FREE\"}"; return 0 ;;
+      2) log "{\"step\":\"spend\",\"result\":\"rpc_down\"}"; return 1 ;;
+      3) log "{\"step\":\"spend\",\"result\":\"no_miner\",\"escrow\":\"$ESCROW\"}"; return 1 ;;
+    esac
     rc=1
-    candidates="$(pick_miners "$escrow")"; [ -z "$candidates" ] && candidates="$FALLBACK_MINERS"
-    for cand in $candidates; do
-      IFS='|' read -r name min miner endpoint model <<< "$cand"
-      python -I -c "import sys; sys.exit(0 if $escrow >= $min else 1)" || continue
-      spend_one "$escrow" "$miner" "$endpoint" "$model"; rc=$?
+    for cand in $CANDIDATES; do
+      IFS='|' read -r name min miner endpoint model via <<< "$cand"
+      python -I -c "import sys; sys.exit(0 if $ESCROW >= $min else 1)" || continue
+      spend_one "$ESCROW" "$miner" "$endpoint" "$model" "$via"; rc=$?
+      # A miner whose channel had to be recovered is left out of the next picks.
+      [ "$rc" -eq 3 ] && { SKIP="$SKIP $miner"; rc=1; }
       [ "$rc" -ne 1 ] && break
+      # A refused open costs a fee (0.02 to 0.075 FLOP on 2026-12-02), so the next miner
+      # is offered an escrow sized from the balance as it is now.
+      plan_session; [ $? -eq 0 ] || break
     done
     [ "$rc" -eq 0 ] || { log "{\"step\":\"spend\",\"result\":\"stopped\"}"; return 1; }
   done
-  log "{\"step\":\"spend\",\"result\":\"done\",\"free\":$(field free "$(state)")}"
+  log "{\"step\":\"spend\",\"result\":\"done\",\"free\":\"$(field free "$(state)")\"}"
 }
 
 # ---------------------------------------------------------------- main
 run_cycle() {
   local s lag rc
+  NEXT_WAIT=0
   s=$(state); lag=$(field lag "$s")
   if [ -z "$lag" ] || [ "$lag" -gt "$GATE_LAG" ]; then
     log "{\"step\":\"gate\",\"result\":\"wait\",\"state\":$s}"; return 2
   fi
-  [ "$SPEND_ONLY" = 1 ] || { do_claim; rc=$?; [ "$rc" -eq 0 ] || return "$rc"; }
+  # Within 24 hours of the last grant the faucet refuses this wallet, so spend only.
+  # An earlier grant that was never spent comes first: it earns nothing while it sits,
+  # and the faucet pays the next one only after this one has paid a miner.
+  if [ "$SPEND_ONLY" != 1 ] && [ $(( $(granted) + CLAIM_COOLDOWN )) -le "$(date +%s)" ] && ! spendable "$(field free "$s")"; then
+    do_claim; rc=$?; [ "$rc" -eq 0 ] || return "$rc"
+  fi
   do_spend
 }
 acquire_lock || exit 3
@@ -232,9 +299,10 @@ fi
 while :; do
   run_cycle; rc=$?
   case "$rc" in
-    0) sleep_until $(( GRANTED_AT + CLAIM_COOLDOWN )) ;;   # granted and spent: next grant in 24 hours
-    2) sleep_until $(( $(date +%s) + NEXT_WAIT )) ;;       # not eligible yet
-    1) sleep 1800 ;;                                       # refused for good, or a channel is open and unsettled
-    *) sleep 120 ;;                                        # busy, gate or RPC problem: try again shortly
+    0) sleep_until $(( $(granted) + CLAIM_COOLDOWN )) ;;  # granted and spent: next grant in 24 hours
+    2) # not eligible yet; the gate or the RPC: look again in two minutes
+       if [ "$NEXT_WAIT" -gt 0 ]; then sleep_until $(( $(date +%s) + NEXT_WAIT )); else sleep 120; fi ;;
+    1) sleep 1800 ;;                                       # refused for good, no miner, or a channel is open and unresolved
+    *) sleep 120 ;;                                        # busy: try again shortly
   esac
 done

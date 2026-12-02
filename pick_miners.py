@@ -1,0 +1,117 @@
+# pick_miners.py <escrow FLOP> [miner accounts to skip, space separated]
+#
+# Independent miners to spend <escrow> FLOP on by a force-opened session, best first.
+#
+# Sources:
+#   https://flop.trackingport.com/api/miners   community outcome index: session
+#                                              endpoints and which miners are
+#                                              acknowledging and settling sessions now
+#   https://flopmesh.com/api/miners            community index: ready, paused,
+#                                              minimum escrow, model hash
+# A miner that is not acknowledging anyone looks idle in a load index (2026-12-02: the
+# four "least loaded" miners had acknowledgement rates of 22 to 32 percent and the
+# day's grant stayed unspent), so the outcome index decides the order. The CLI still
+# checks the miner's signed terms before paying, so an unknown minimum escrow only
+# costs a refused session.
+#
+# Opens against a signed offer (the official mailbox,
+# https://mailbox.testnet.flop.network) were tried on 2026-12-02: the busy miner that
+# offered a low minimum answered MinerCapacityFullyReserved on chain and the failed
+# extrinsic cost 0.15 FLOP in fees, against 0.02 for a force-open. So offers are left
+# to a manual run (spend_once.ps1 -Via offer) and this list is for force-opens only.
+#
+# Prints up to six lines: host|minimum escrow|miner account|session endpoint|model|force
+# A model is named by its registry hash where one is known: the CLI can refuse a slug
+# as ambiguous. Prints nothing (exit 0) when no miner qualifies or no index can be read.
+import json
+import sys
+import urllib.parse
+import urllib.request
+from typing import Any
+
+OUTCOMES = "https://flop.trackingport.com/api/miners"
+TERMS = "https://flopmesh.com/api/miners"
+# (accept rate, success rate, sessions opened in 24 h, sessions waiting): strict first,
+# then a looser pass, so that a quiet network still gives a candidate.
+PASSES = ((0.95, 0.85, 20, 10), (0.90, 0.75, 10, 40))
+
+
+def get(url: str, timeout: int) -> dict[str, Any]:
+    request = urllib.request.Request(url, headers={"User-Agent": "flop-agent-daily"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.load(response)
+
+
+def num(value: object, default: float = 0.0) -> float:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+
+
+def integer(value: object) -> int:
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+
+
+def main() -> None:
+    try:
+        pick(float(sys.argv[1]), set(sys.argv[2].split()) if len(sys.argv) > 2 else set())
+    except Exception as error:
+        # No index, a changed layout, a bad number: nothing is printed and the caller
+        # keeps its FLOP for a later cycle.
+        print(f"pick_miners: {type(error).__name__}: {error}", file=sys.stderr)
+
+
+def pick(escrow: float, skip: set[str]) -> None:
+    rows = get(OUTCOMES, 25)["miners"]
+    try:
+        terms = {m.get("miner"): m for m in get(TERMS, 15)["data"]}
+    except Exception:
+        terms = {}
+
+    ok = []
+    for m in rows:
+        endpoint = m.get("endpoint") or ""
+        if not endpoint or ".ts.net" in endpoint or m["address"] in skip:
+            continue
+        term = terms.get(m["address"])
+        if term and not (term.get("ready") and not term.get("gasPaused")):
+            continue
+        minimum = num(term.get("minEscrowFlop")) if term else 0.0
+        if minimum > escrow:
+            continue
+        if m.get("status") != "settling" or m.get("lastSettledMin") is None:
+            continue
+        if integer(m["lastSettledMin"]) > 60:
+            continue
+        ok.append((m, endpoint, minimum, term))
+
+    picked = []
+    for accept, success, opened, waiting in PASSES:
+        picked = [
+            x
+            for x in ok
+            if num(x[0].get("acceptRate24h")) >= accept
+            and num(x[0].get("successRate24h")) >= success
+            and integer(x[0].get("opened24h")) >= opened
+            and integer(x[0].get("waiting")) <= waiting
+        ]
+        if picked:
+            break
+    picked.sort(
+        key=lambda x: (
+            -round(num(x[0].get("successRate24h")), 2),
+            integer(x[0].get("waiting")),
+            -integer(x[0].get("settled24h")),
+        )
+    )
+    for m, endpoint, minimum, term in picked[:6]:
+        model = (term or {}).get("modelHash") or m.get("latestModel") or ""
+        host = urllib.parse.urlparse(endpoint).hostname or endpoint
+        print("|".join([host, "%.2f" % minimum, m["address"], endpoint, model, "force"]))
+
+
+main()
