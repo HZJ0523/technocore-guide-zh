@@ -1,7 +1,7 @@
 // Read-only Testnet state for the daily check and for the agent daemon's RPC gate.
 // Usage: node E:\flop\channel_state.js        (FLOP_AGENT=<ss58> for another wallet)
 // Prints runtime, finalized lag, voucher campaign state, agent voucher balance,
-// network counts and the wallet's free balance and nonce.
+// network counts, the wallet's free balance and nonce, and a few chain switches.
 // @polkadot/api comes from the official CLI's dependency tree under cli\ (gitignored).
 // Agent vouchers are an asset: since block 448,897 every cooperatively settled session
 // issues units equal to its escrow to the channel's agent.
@@ -39,6 +39,14 @@ const plain = async (query) => {
     validatorsActive: (await api.query.validators.activeValidators()).length,
     nonce: account.nonce.toString(),
     freeFlop: Number(account.data.free) / 1e18,
+    // Values a privileged call can change without a runtime upgrade. The daily check
+    // compares them with the 2026-12-03 baseline false / false / 0 / 0; the last is what
+    // the block-reward pallet has paid to miners in total (the miner block-reward voucher
+    // leg was still at a supply of 0, so any change here is the first sign of it).
+    legacySpotRateEligible: await plain(api.query.computeChannel.legacySpotRateEligibilityEnabled),
+    legacyTariffEligible: await plain(api.query.computeChannel.legacyTariffEligibilityEnabled),
+    emergencyPauses: await plain(api.query.emergencyPause.pausedCount),
+    minerBlockRewardsPaid: await plain(api.query.blockRewards.totalMinerRewards),
   };
   console.log(JSON.stringify(state, null, 1));
   await api.disconnect();

@@ -32,8 +32,16 @@ from typing import Any
 OUTCOMES = "https://flop.trackingport.com/api/miners"
 TERMS = "https://flopmesh.com/api/miners"
 # (accept rate, success rate, sessions opened in 24 h, sessions waiting): strict first,
-# then a looser pass, so that a quiet network still gives a candidate.
-PASSES = ((0.95, 0.85, 20, 10), (0.90, 0.75, 10, 40))
+# then looser passes until six miners are found, so that a busy network still gives
+# candidates. On 2026-12-03 the first two passes were empty at 02:06 UTC (the best success
+# rate was 0.81 while the network settled 14,171 sessions in six hours), held four
+# miners of one operator at about 02:22 UTC and had two above a 0.60 success rate at
+# 05:40 UTC.
+# The order below puts a strict miner before a loose one; a session that fails costs a
+# fee of 0.02 to 0.15 FLOP and the miner is skipped. About half of all sessions on the
+# network end in a timeout, so the last pass only asks for a miner that settles most of
+# the sessions it is offered, acknowledges them and is not far behind.
+PASSES = ((0.95, 0.85, 20, 10), (0.90, 0.75, 10, 40), (0.80, 0.50, 20, 150))
 
 
 def get(url: str, timeout: int) -> dict[str, Any]:
@@ -66,9 +74,10 @@ def main() -> None:
 
 
 def pick(escrow: float, skip: set[str]) -> None:
-    rows = get(OUTCOMES, 25)["miners"]
+    # The outcome index answered in 10 to 17 seconds on 2026-12-03 (once slower than 25).
+    rows = get(OUTCOMES, 60)["miners"]
     try:
-        terms = {m.get("miner"): m for m in get(TERMS, 15)["data"]}
+        terms = {m.get("miner"): m for m in get(TERMS, 30)["data"]}
     except Exception:
         terms = {}
 
@@ -91,15 +100,16 @@ def pick(escrow: float, skip: set[str]) -> None:
 
     picked = []
     for accept, success, opened, waiting in PASSES:
-        picked = [
+        picked += [
             x
             for x in ok
-            if num(x[0].get("acceptRate24h")) >= accept
+            if x not in picked
+            and num(x[0].get("acceptRate24h")) >= accept
             and num(x[0].get("successRate24h")) >= success
             and integer(x[0].get("opened24h")) >= opened
             and integer(x[0].get("waiting")) <= waiting
         ]
-        if picked:
+        if len(picked) >= 6:
             break
     picked.sort(
         key=lambda x: (
