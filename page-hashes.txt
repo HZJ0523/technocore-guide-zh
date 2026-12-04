@@ -9,6 +9,6 @@ nt 64cf920792ae
 faq 324d747dff1e
 miner_t e45bbea8ec82
 ops 407c2d2076c2
-chat_guide 6762ff3a1e41
+chat_guide 57d8c913fcf5
 releases 9da25db87c0f
 fcfg b985ccf37e8b
