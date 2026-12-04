@@ -52,7 +52,10 @@ MAX_ESCROW=9.99
 # minimum session size is the likely source. Below 9 FLOP the daemon now waits instead
 # of paying for refusals; with one 10-FLOP grant a day that means one 9.99 session.
 MIN_ESCROW=9.0
-RESERVE=0.10                # FLOP kept back for the transaction fee and the 0.01 existential deposit
+# FLOP kept back for the transaction fee and the 0.01 existential deposit. 0.10 covered
+# the 0.02 to 0.075 fees seen through 2026-12-03; after runtime 1014047 the forceOpen fee
+# was 0.5365 (2026-12-04 07:47 UTC, TransactionFeePaid), so 0.60.
+RESERVE=0.60
 GATE_LAG=60
 MAX_SESSIONS=3
 MAX_TRIES=240

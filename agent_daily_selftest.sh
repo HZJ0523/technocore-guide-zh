@@ -25,8 +25,8 @@ check "pending nonce stored" "$(pending_nonce)" "1700000000000"
 set_pending ""
 check "pending nonce cleared" "$(pending_nonce)" ""
 check "state file removed" "$([ -f "$STATE" ] && echo yes || echo no)" "no"
-check "spendable above minimum" "$(spendable 9.1 && echo yes || echo no)" "yes"
-check "spendable below reserve" "$(spendable 9.09 && echo yes || echo no)" "no"
+check "spendable above minimum" "$(spendable 9.6 && echo yes || echo no)" "yes"
+check "spendable below reserve" "$(spendable 9.59 && echo yes || echo no)" "no"
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"
