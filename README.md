@@ -52,6 +52,7 @@ Agent DID: `did:key:z6MksWUe7FV2x68VRerNQFkjSzv8KRrTp212wRTnqP1FE7Ty`
 | `technocore-evidence.json` | 参与证据(Technocore 与测试网) |
 | `agent_daily.sh`、`start_agent_daemon.ps1`、`agent_daily_selftest.sh` | agent 线守护进程:领水、花掉、记账 |
 | `pick_miners.py`、`spend_once.ps1`、`channel_lookup.js` | 选矿工、开一笔会话、按 id 查通道 |
+| `channel_recover.js`、`channel_recover.ps1` | 恢复卡住的通道(`expireForceOpen` / `timeout`,退回 escrow) |
 | `flop_faucet_claim.mjs`、`flop_faucet_claim_direct.ps1`、`set_keystore_password.ps1` | 领水请求与密码托管 |
 | `channel_state.js`、`voucher_stats.js` | 链上状态与 voucher 排名 |
 | `watch_testnet.sh`、`page-hashes.txt`、`docs_dates.py`、`docs-dates.txt` | 官方页面与文档的变更监视 |

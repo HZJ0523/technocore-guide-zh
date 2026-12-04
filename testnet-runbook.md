@@ -73,6 +73,14 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-04 — 领到水但四笔开通道被"9 FLOP"门槛拒;恢复脚本第一次走通
+
+- **12-03 的实际结果**:06:54:25 UTC 领到 10 FLOP(`0xe389614c…`,tier `anon_agent`,nonce `1796280856775`)。07:09、08:18、09:30、10:37 UTC 四次 `forceOpen` 全部成功上链,但矿工 HTTP 层回 `503 {"error":"busy","message":"the network is congested; try again in a few minutes, or open with 9 FLOP or more"}` — 三家都是 `m2/m8/m9.138-201-203-184.sslip.io`(gridnode-ops 系)。CLI 等 `maxDuration` 1200 秒后自己发 `timeout`(`TimedOutRefunded`)退回 escrow,于是每次失败耗时约 22 分钟、赔两笔手续费:forceOpen 0.025/0.034/0.049 + timeout 0.056/0.137/0.255(逐笔升高,疑似按声明权重和当时负载)。第 4 笔(10:37 UTC,channel `0xe1a2c62a…`,escrow 6.354)开完会话就结束,CLI 没跑到恢复,通道留在 `pendingAck`(deadline 675438),escrow 被锁一整天。
+- **12-04 01:12 UTC 手动恢复**:新脚本 `channel_recover.js`(用 `@polkadot/api` 17 + `@polkadot/keyring` 14 从 `agent-keystore.json` 解出密钥)+ `channel_recover.ps1`(DPAPI 解密码塞 `FLOP_PW`),发 `computeChannel.expireForceOpen(0xe1a2c62a…)` → `ForceOpenExpired`,退回 escrow 0x5823567e4e2d7000 = 6.354,手续费 0.0253,钱包 6.4241 → 12.7498。通道状态变 `closed`。**恢复调用怎么选**:`channel_lookup.js` 显示 `state.pendingAck` 且 `ackDeadline` 已过 → `expireForceOpen`;通道开了、过了 `maxDuration`、`state` 是空的 → `timeout`。
+- **9 FLOP 门槛**:官方公告的 "A higher minimum session size" 在矿工侧出现了(503 原话 "open with 9 FLOP or more"),但规则页、Agent Guide、`send-to-specific-miner`、`payment-modes` 的哈希都没变 — 先按 9 FLOP 跑。**代码改**:`MIN_ESCROW` 3.5 → 9.0;`plan_session` 删掉对半拆两笔(6.6 的两笔都在门槛下),每笔取 `min(可用, 9.99)`;每天 10 FLOP 就是一笔 9.99。自测的 `spendable` 阈值同步(9.1 通过 / 9.09 不通过)。
+- **代价**:12-03 一天赔手续费约 0.61 FLOP(4 笔 forceOpen + 3 笔 timeout + 1 笔恢复),voucher 仍是 29.231675;钱包 12.75,足够今天一笔 9.99。
+- **教训**:选矿工只能看历史成交率,拦不住"当天突然变差"的矿工;指数里这三家 12-02 是 0.91–0.99、排队 0,12-03 掉到 0.28–0.34、`not-acking`。失败后换人是对的,但 22 分钟一笔的恢复成本意味着**门槛错一次就烧掉一天的水**,所以宁可等也不要在低于门槛时开。
+
 ## 2026-12-03 — 守护进程随会话退出;选矿工门槛加保底档;链上开关基线
 
 - **01:40 UTC 拉起守护进程**:12-02 约 15:05 UTC 会话退出时它跟着停了(不建计划任务,符合预期);冷却到 06:32:35 UTC,没有损失。钱包 3.3575 FLOP、voucher 29.231675、nonce 16。

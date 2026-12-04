@@ -8,7 +8,7 @@
 #   1. RPC gate : finalized head within GATE_LAG blocks of best, else wait
 #   2. Claim    : the daily faucet grant (skipped while an earlier grant is unspent)
 #   3. Spend    : direct force sessions on independent miners until what is left is
-#                 below MIN_ESCROW (usually two sessions a day)
+#                 below MIN_ESCROW (one 9.99 session per 10-FLOP grant since 12-04)
 #
 # The faucet answers `faucet_busy` ("The claim queue is full") to most requests: its
 # queue holds 28 claims and is drained 14 at a time, so a claim lands by arriving in
@@ -44,7 +44,14 @@ STATE="$ROOT/agent_state.json"
 LOCK="$ROOT/agent_daily.lock"
 GRANTED="$ROOT/agent_granted_at"
 MAX_ESCROW=9.99
-MIN_ESCROW=3.5
+# The smallest session worth opening. 3.5 FLOP was the lowest escrow miners took until
+# 2026-12-03; that day three miners of one operator (m2/m8/m9.138-201-203-184.sslip.io)
+# refused 6.5-FLOP opens with 503 busy "try again in a few minutes, or open with 9 FLOP
+# or more", and each refusal cost a fee on the open plus one on the refund (0.08 to 0.30
+# FLOP, and 22 minutes while the open expired). The official announcement of a higher
+# minimum session size is the likely source. Below 9 FLOP the daemon now waits instead
+# of paying for refusals; with one 10-FLOP grant a day that means one 9.99 session.
+MIN_ESCROW=9.0
 RESERVE=0.10                # FLOP kept back for the transaction fee and the 0.01 existential deposit
 GATE_LAG=60
 MAX_SESSIONS=3
@@ -220,27 +227,21 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
   return 1
 }
 # plan_session: sizes the next session from the balance on chain and fills ESCROW and
-# CANDIDATES. A session takes everything above the reserve when that fits MAX_ESCROW.
-# Above that, two halves spend more than one session of MAX_ESCROW would (the second
-# half is read from the balance after the first session); the miners' minimum escrows
-# decide, because on 2026-12-02 no miner that was worth a session took a half.
+# CANDIDATES. A session takes min(avail, MAX_ESCROW); anything below MIN_ESCROW waits,
+# because those opens are refused (see MIN_ESCROW). The half-split into two equal
+# sessions was removed on 2026-12-04: a 6.6-FLOP half is now below the floor, and the
+# session loop in do_spend already re-plans from the balance after each session.
 # Returns 0 ready, 1 nothing left to spend (FREE holds the balance), 2 RPC down,
 # 3 no miner for this escrow.
 plan_session() {
-  local free avail half
+  local free avail
   ESCROW= CANDIDATES= FREE=
   free=$(field free "$(state)")
   [ -z "$free" ] && return 2
   spendable "$free" || { FREE=$free; return 1; }
   avail=$(python -I -c "print(round($free-$RESERVE, 6))")
-  if python -I -c "import sys; sys.exit(0 if $avail <= $MAX_ESCROW + 0.001 else 1)"; then
-    ESCROW=$avail; CANDIDATES=$(pick_miners "$ESCROW"); [ -n "$CANDIDATES" ] || return 3; return 0
-  fi
-  if python -I -c "import sys; sys.exit(0 if $avail <= 2 * $MAX_ESCROW else 1)"; then
-    half=$(python -I -c "print(round($avail/2 - 0.000001, 6))")
-    CANDIDATES=$(pick_miners "$half"); [ -n "$CANDIDATES" ] && { ESCROW=$half; return 0; }
-  fi
-  ESCROW=$MAX_ESCROW; CANDIDATES=$(pick_miners "$ESCROW"); [ -n "$CANDIDATES" ] || return 3
+  ESCROW=$(python -I -c "print(round(min($avail, $MAX_ESCROW) - 0.000001, 6))")
+  CANDIDATES=$(pick_miners "$ESCROW"); [ -n "$CANDIDATES" ] || return 3
   return 0
 }
 # do_spend: 0 all spent that can be, 1 stopped (no miner, RPC down, or a channel may be
