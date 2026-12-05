@@ -27,6 +27,10 @@ check "pending nonce cleared" "$(pending_nonce)" ""
 check "state file removed" "$([ -f "$STATE" ] && echo yes || echo no)" "no"
 check "spendable above minimum" "$(spendable 9.6 && echo yes || echo no)" "yes"
 check "spendable below reserve" "$(spendable 9.59 && echo yes || echo no)" "no"
+check "fee_room holds fees back" "$(fee_room 20 0.5 0.9)" "18.240000"
+check "fee_room enough for a session" "$(fee_room 20 0.5 0.9 >/dev/null && echo yes || echo no)" "yes"
+check "fee_room too small for a session" "$(fee_room 12.18 3.43 6.27 >/dev/null && echo yes || echo no)" "no"
+check "fee_room without fees is unaffordable" "$(fee_room 20 >/dev/null && echo yes || echo no)" "no"
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"

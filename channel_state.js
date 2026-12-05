@@ -1,7 +1,8 @@
 // Read-only Testnet state for the daily check and for the agent daemon's RPC gate.
 // Usage: node E:\flop\channel_state.js        (FLOP_AGENT=<ss58> for another wallet)
 // Prints runtime, finalized lag, voucher campaign state, agent voucher balance,
-// network counts, the wallet's free balance and nonce, and a few chain switches.
+// network counts, the wallet's free balance and nonce, a few chain switches, and what
+// a session open and a session recovery cost in transaction fees right now.
 // @polkadot/api comes from the official CLI's dependency tree under cli\ (gitignored).
 // Agent vouchers are an asset: since block 448,897 every cooperatively settled session
 // issues units equal to its escrow to the channel's agent.
@@ -19,12 +20,25 @@ const plain = async (query) => {
   const value = await query();
   return value && value.toJSON ? value.toJSON() : value;
 };
+// Transaction fees. The chain's fee multiplier was about 58 times its base on
+// 2026-12-04 (a forceOpen cost 0.5365 FLOP) and moved between 119 and 780 times within
+// minutes on 2026-12-05, so the daemon prices an open before it pays one. paymentInfo
+// signs with a dummy signature and sends nothing. The open is shaped like the one the
+// CLI sends; its refTime weight came out 6.6 percent below the CLI's real one
+// (1,687,228,000 on 2026-12-04), so the estimate is scaled up to cover it. The recovery
+// is a timeout, the dearer of the two recovery calls.
+const HASH = '0x' + 'ab'.repeat(32);
+const CHANNEL = '0x' + '11'.repeat(32);
+const OPEN_WEIGHT_MARGIN = 1.07;
+const estimate = async (tx, nonce) => Number(BigInt((await tx.paymentInfo(AGENT, { nonce })).partialFee.toString())) / 1e18;
 
 (async () => {
   const api = await ApiPromise.create({ provider: new WsProvider(RPC), noInitWarn: true });
   const head = await api.rpc.chain.getHeader();
   const finalizedHead = await api.rpc.chain.getHeader(await api.rpc.chain.getFinalizedHead());
   const account = await api.query.system.account(AGENT);
+  const nonce = account.nonce.toNumber();
+  const multiplier = await api.query.transactionPayment.nextFeeMultiplier();
   const campaign = await plain(api.query.campaign.campaign);
   const voucherAccount = (await api.query.assets.account(AGENT_VOUCHER, AGENT)).toJSON();
   const state = {
@@ -47,6 +61,11 @@ const plain = async (query) => {
     legacyTariffEligible: await plain(api.query.computeChannel.legacyTariffEligibilityEnabled),
     emergencyPauses: await plain(api.query.emergencyPause.pausedCount),
     minerBlockRewardsPaid: await plain(api.query.blockRewards.totalMinerRewards),
+    feeMultiplier: Number(BigInt(multiplier.toString())) / 1e18,
+    forceOpenFee: OPEN_WEIGHT_MARGIN * await estimate(api.tx.computeChannel.forceOpen(
+      AGENT, HASH, HASH, HASH, 'BF16', '0x' + 'cd'.repeat(32),
+      { maxTurns: 1, maxDuration: 1200, reattestEvery: 1 }, '10000000000000000000', 7), nonce),
+    timeoutFee: await estimate(api.tx.computeChannel.timeout(CHANNEL), nonce),
   };
   console.log(JSON.stringify(state, null, 1));
   await api.disconnect();

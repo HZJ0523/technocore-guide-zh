@@ -6,7 +6,9 @@
 #
 # One cycle, run with the stored keystore password (DPAPI blob, no prompt):
 #   1. RPC gate : finalized head within GATE_LAG blocks of best, else wait
-#   2. Claim    : the daily faucet grant (skipped while an earlier grant is unspent)
+#   2. Claim    : the daily faucet grant, asked for only when the balance it would give
+#                 could carry a session and its recovery at the current transaction
+#                 fees (skipped while an earlier grant is unspent)
 #   3. Spend    : direct force sessions on independent miners until what is left is
 #                 below MIN_ESCROW (one 9.99 session per 10-FLOP grant since 12-04)
 #
@@ -52,10 +54,20 @@ MAX_ESCROW=9.99
 # minimum session size is the likely source. Below 9 FLOP the daemon now waits instead
 # of paying for refusals; with one 10-FLOP grant a day that means one 9.99 session.
 MIN_ESCROW=9.0
-# FLOP kept back for the transaction fee and the 0.01 existential deposit. 0.10 covered
-# the 0.02 to 0.075 fees seen through 2026-12-03; after runtime 1014047 the forceOpen fee
-# was 0.5365 (2026-12-04 07:47 UTC, TransactionFeePaid), so 0.60.
+# FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
+# was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
+# 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
+# TransactionFeePaid), so 0.60. On 2026-12-05 the fee multiplier moved between 119 and
+# 780 times its base within minutes and no fixed number was safe any more, so the room
+# a session needs is priced from the chain instead (fee_room).
 RESERVE=0.60
+# A session is opened only when the balance also covers this many times the fees of its
+# open and of its recovery. The multiplier moved by about 50 percent within 40 seconds
+# on 2026-12-05, so 1 covers the road from signature to block only just and 1.5 left no
+# room for a session from one grant unless fees were near the day's lowest; 1.25 admits a
+# session from 10 FLOP at a multiplier near 100 and a full one near 50 (the 58 of
+# 2026-12-04 07:47 UTC). After a failed open the rest still pays 1.25 recoveries.
+FEE_SAFETY=1.25
 GATE_LAG=60
 MAX_SESSIONS=3
 MAX_TRIES=240
@@ -83,14 +95,26 @@ try:
     print('' if d is None else d if isinstance(d,(str,int,float)) else json.dumps(d))
 except Exception: print('')" "$1" "$2"; }
 now_ms() { python -I -c "import time; print(int(time.time()*1000))"; }
-# state: wallet balance and finalized lag as JSON, {} when the RPC does not answer
+# state: wallet balance, finalized lag and the fees of an open and of a recovery, as
+# JSON; {} when the RPC does not answer
 state() { node "$ROOT/channel_state.js" 2>/dev/null | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{')
 try:
-    d=json.loads(t[i:]); print(json.dumps({'free':d['freeFlop'],'lag':int(d['head'])-int(d['finalized']),'spec':d['spec']}))
+    d=json.loads(t[i:]); print(json.dumps({'free':d['freeFlop'],'lag':int(d['head'])-int(d['finalized']),'spec':d['spec'],'openFee':d['forceOpenFee'],'recoverFee':d['timeoutFee']}))
 except Exception: print('{}')"; }
 # spendable <free balance>: MIN_ESCROW is left once the reserve is held back
 spendable() { python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - $RESERVE >= $MIN_ESCROW else 1)" "${1:-0}"; }
+# fee_room <free balance> <fee of an open> <fee of a recovery>: prints the largest escrow
+# this balance can carry and exits 0; exits 1 when that is below MIN_ESCROW. The balance
+# must still be able to pay the recovery of a session that is never served: with fees at
+# 300 to 780 times their base on 2026-12-05, agents whose grant went whole into the
+# escrow could not pay the timeout and their channels stayed locked
+# (flop-labs/network#2793, #2856, #2867). Missing fees count as unaffordable.
+fee_room() { python -I -c "import sys
+free, opening, recovery = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
+room = free - 0.01 - $FEE_SAFETY * (opening + recovery)
+print('%.6f' % room)
+sys.exit(0 if room >= $MIN_ESCROW else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
 # granted: epoch seconds of the last grant, 0 when there was none
 granted() { local t; t=$(cat "$GRANTED" 2>/dev/null); case "$t" in ''|*[!0-9]*) t=0 ;; esac; echo "$t"; }
 # sleep_until <epoch seconds>, in short steps so a machine that slept resumes correctly
@@ -230,33 +254,39 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
   return 1
 }
 # plan_session: sizes the next session from the balance on chain and fills ESCROW and
-# CANDIDATES. A session takes min(avail, MAX_ESCROW); anything below MIN_ESCROW waits,
-# because those opens are refused (see MIN_ESCROW). The half-split into two equal
-# sessions was removed on 2026-12-04: a 6.6-FLOP half is now below the floor, and the
-# session loop in do_spend already re-plans from the balance after each session.
-# Returns 0 ready, 1 nothing left to spend (FREE holds the balance), 2 RPC down,
-# 3 no miner for this escrow.
+# CANDIDATES. A session takes min(room, MAX_ESCROW), where room is what the balance can
+# carry once the fees of the open and of a recovery are held back (fee_room); anything
+# below MIN_ESCROW waits, because those opens are refused (see MIN_ESCROW). The half-split
+# into two equal sessions was removed on 2026-12-04: a 6.6-FLOP half is now below the
+# floor, and the session loop in do_spend already re-plans from the balance after each
+# session.
+# Returns 0 ready, 1 nothing left to spend, 2 RPC down, 3 no miner for this escrow,
+# 4 the fees leave no room for a session. FREE and FEES hold the balance and the fees read.
 plan_session() {
-  local free avail
-  ESCROW= CANDIDATES= FREE=
-  free=$(field free "$(state)")
+  local s free room
+  ESCROW= CANDIDATES= FREE= FEES=
+  s=$(state); free=$(field free "$s")
   [ -z "$free" ] && return 2
-  spendable "$free" || { FREE=$free; return 1; }
-  avail=$(python -I -c "print(round($free-$RESERVE, 6))")
-  ESCROW=$(python -I -c "print(round(min($avail, $MAX_ESCROW) - 0.000001, 6))")
+  FREE=$free
+  FEES="\"free\":$free,\"open_fee\":$(field openFee "$s"),\"recover_fee\":$(field recoverFee "$s")"
+  spendable "$free" || return 1
+  room=$(fee_room "$free" "$(field openFee "$s")" "$(field recoverFee "$s")") || return 4
+  ESCROW=$(python -I -c "import sys; print(round(min(float(sys.argv[1]), $MAX_ESCROW) - 0.000001, 6))" "$room")
   CANDIDATES=$(pick_miners "$ESCROW"); [ -n "$CANDIDATES" ] || return 3
   return 0
 }
 # do_spend: 0 all spent that can be, 1 stopped (no miner, RPC down, or a channel may be
-# open and unresolved)
+# open and unresolved), 4 stopped because the fees leave no room for a session
 do_spend() {
-  local rc cand name min miner endpoint model via n
+  local rc plan cand name min miner endpoint model via n
   for n in $(seq 1 "$MAX_SESSIONS"); do
     plan_session; rc=$?
     case "$rc" in
       1) log "{\"step\":\"spend\",\"result\":\"done\",\"free\":\"$FREE\"}"; return 0 ;;
       2) log "{\"step\":\"spend\",\"result\":\"rpc_down\"}"; return 1 ;;
       3) log "{\"step\":\"spend\",\"result\":\"no_miner\",\"escrow\":\"$ESCROW\"}"; return 1 ;;
+      # looked at again in ten minutes: the fee multiplier moves within minutes
+      4) log "{\"step\":\"spend\",\"result\":\"fee_high\",$FEES}"; return 4 ;;
     esac
     rc=1
     for cand in $CANDIDATES; do
@@ -266,11 +296,12 @@ do_spend() {
       # A miner whose channel had to be recovered is left out of the next picks.
       [ "$rc" -eq 3 ] && { SKIP="$SKIP $miner"; rc=1; }
       [ "$rc" -ne 1 ] && break
-      # A refused open costs a fee (0.02 to 0.075 FLOP on 2026-12-02), so the next miner
-      # is offered an escrow sized from the balance as it is now.
-      plan_session; [ $? -eq 0 ] || break
+      # A refused open costs its fee (0.02 to 0.075 FLOP on 2026-12-02, 0.54 on 2026-12-04),
+      # so the next miner is offered an escrow sized from the balance as it is now.
+      plan_session; plan=$?
+      [ "$plan" -eq 0 ] || { [ "$plan" -eq 4 ] && rc=4; break; }
     done
-    [ "$rc" -eq 0 ] || { log "{\"step\":\"spend\",\"result\":\"stopped\"}"; return 1; }
+    if [ "$rc" -ne 0 ]; then log "{\"step\":\"spend\",\"result\":\"stopped\"}"; [ "$rc" -eq 4 ] && return 4; return 1; fi
   done
   log "{\"step\":\"spend\",\"result\":\"done\",\"free\":\"$(field free "$(state)")\"}"
 }
@@ -287,6 +318,10 @@ run_cycle() {
   # An earlier grant that was never spent comes first: it earns nothing while it sits,
   # and the faucet pays the next one only after this one has paid a miner.
   if [ "$SPEND_ONLY" != 1 ] && [ $(( $(granted) + CLAIM_COOLDOWN )) -le "$(date +%s)" ] && ! spendable "$(field free "$s")"; then
+    # The grant is asked for only when the balance it would give can carry a session and
+    # its recovery: at a high fee multiplier the grant would sit unspent for its day.
+    fee_room "$(python -I -c "print(float(sys.argv[1]) + 10)" "$(field free "$s")")" "$(field openFee "$s")" "$(field recoverFee "$s")" > /dev/null \
+      || { log "{\"step\":\"gate\",\"result\":\"fee_high\",\"free\":$(field free "$s"),\"open_fee\":$(field openFee "$s"),\"recover_fee\":$(field recoverFee "$s")}"; return 4; }
     do_claim; rc=$?; [ "$rc" -eq 0 ] || return "$rc"
   fi
   do_spend
@@ -303,6 +338,7 @@ while :; do
     2) # not eligible yet; the gate or the RPC: look again in two minutes
        if [ "$NEXT_WAIT" -gt 0 ]; then sleep_until $(( $(date +%s) + NEXT_WAIT )); else sleep 120; fi ;;
     1) sleep 1800 ;;                                       # refused for good, no miner, or a channel is open and unresolved
+    4) sleep 600 ;;                                        # the fees leave no room for a session: the multiplier moves within minutes
     *) sleep 120 ;;                                        # busy: try again shortly
   esac
 done

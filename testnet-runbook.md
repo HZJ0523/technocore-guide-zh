@@ -73,6 +73,18 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-05 — 手续费乘数在 119–780 倍之间跳;agent 线加费用门
+
+- **守护进程**:12-04 约 08:40 UTC 会话退出后又停了;冷却 12-05 07:09:31 UTC 结束,09:43 UTC 才拉起(晚 2.5 小时,无资金损失)。
+- **现象**:12-04 07:47 UTC 那笔 forceOpen 手续费 0.5365 FLOP 时,链上费率乘数 `transaction_payment.nextFeeMultiplier`(1e18 = 1 倍)约 58 倍;12-05 09:43–09:55 UTC 连续读数是 640 → 779 → 119 → 588 → 306 → 254 → 约 530 倍,一次 39 秒的采样(每 4 秒)是 646、732、650、543、546、435、388、335。用 `paymentInfo` 给形状相同的调用估价(dummy 签名,不发送):**forceOpen 每倍 0.0092 FLOP**(真实 CLI 的 refTime 权重高 6.6%),**timeout 每倍 0.0161 FLOP**,**expireForceOpen 每倍 0.0071 FLOP**。乘数 300 倍:开一笔 2.8、`timeout` 恢复一笔 4.8;588 倍:5.4 / 9.5。社区同期的实测:#2817(offer 开通道 2.18 + 超时退款 4.86 = 7.05 FLOP,超过它 2 FLOP 的 escrow)、#2845(约 445 倍,一笔领水不够完成一次会话)。
+- **为什么必须等**:10 FLOP 的领水要同时够"escrow ≥ 9 + 开通道费 + 恢复费"。乘数高于约 100 倍时不够;硬开的后果是 #2793 / #2856 / #2795 / #2867 / #2871 那种死锁 — 水全锁进 escrow,矿工不交付,钱包付不起 `timeout`,通道永远不解,下一笔领水又被 `rolloverRequiresSpend` 挡住。12-03 我方那次 `pendingAck` 通道是同一类问题的温和版本。
+- **费用门(先停守护进程再改,09:47–09:54 UTC)**:
+  - `channel_state.js` 多打印 `feeMultiplier`、`forceOpenFee`、`timeoutFee`(FLOP)。
+  - `agent_daily.sh`:`fee_room <余额> <开通道费> <恢复费>` = 余额 − 0.01(存在保证金)− 1.25 ×(开通道费 + 恢复费),低于 9 就退出 1;领水前(按"余额 + 10"算)和每次开通道前都要过,escrow 取这个余数(上限 9.99)。不过 → 返回 4,日志 `gate`/`spend` 的 `fee_high`(带三个数),10 分钟后再看。`FEE_SAFETY=1.25` 的依据:乘数 40 秒内变过约 50%,1.25 让 10 FLOP 在乘数约 100 倍时能开一笔、约 50 倍时能开满 9.99;失败一次之后余下的钱还够付 1.25 次恢复。固定预留 `RESERVE=0.60` 只剩"有没有没花掉的领水"这一个用途。
+  - 按乘数的可开情况(余额 12.18 = 一笔领水 + 手上 2.18):58 倍 → escrow 9.99;80 倍 → 9.63;100 倍 → 9.00;125 倍以上 → 等。稳态下每天的 escrow ≈ 9.5(58 倍)到 9.0(100 倍)。
+- **重启后第一行**:`09:55:21Z gate fee_high, free 2.1767, open_fee 4.584, recover_fee 8.631`。当天能否开成,取决于乘数是否回落。
+- **其余检查**:官方 13 个页面哈希、docs 41 页、黄皮书 D-0558 不变;npm cli 0.11.0 / sdk 0.15.0 / client 0.2.3;spec 1014047;链上开关 false / false / 0 / 0 不变;faucet 每钱包规则不变,`pendingGrants` 80;GitHub 新 issue 37 个,官方回复 14 条全是验证者席位,对费用问题没有回复。
+
 ## 2026-12-04 — 领到水但四笔开通道被"9 FLOP"门槛拒;恢复脚本第一次走通
 
 - **12-03 的实际结果**:06:54:25 UTC 领到 10 FLOP(`0xe389614c…`,tier `anon_agent`,nonce `1796280856775`)。07:09、08:18、09:30、10:37 UTC 四次 `forceOpen` 全部成功上链,但矿工 HTTP 层回 `503 {"error":"busy","message":"the network is congested; try again in a few minutes, or open with 9 FLOP or more"}` — 三家都是 `m2/m8/m9.138-201-203-184.sslip.io`(gridnode-ops 系)。CLI 等 `maxDuration` 1200 秒后自己发 `timeout`(`TimedOutRefunded`)退回 escrow,于是每次失败耗时约 22 分钟、赔两笔手续费:forceOpen 0.025/0.034/0.049 + timeout 0.056/0.137/0.255(逐笔升高,疑似按声明权重和当时负载)。第 4 笔(10:37 UTC,channel `0xe1a2c62a…`,escrow 6.354)开完会话就结束,CLI 没跑到恢复,通道留在 `pendingAck`(deadline 675438),escrow 被锁一整天。
