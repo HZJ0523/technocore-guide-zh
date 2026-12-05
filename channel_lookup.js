@@ -1,13 +1,43 @@
 // Read-only: the on-chain state of compute channels by id, and the wallet's balances.
 // Usage: node E:\flop\channel_lookup.js <channel id 0x...> [...]   (no id: wallet only)
+//        node E:\flop\channel_lookup.js --open     the wallet's channels that are not closed
 // Used after "open submission outcome unknown": the CLI lost the answer, and only the
 // chain says whether the channel exists and whether its escrow is still locked.
+// --open is the daily check for a channel left behind when a run was killed before the
+// CLI could recover it (2026-12-03: the session ended with a force-opened channel in
+// pendingAck and 6.35 FLOP stayed locked for a day). It reads the wallet's latest
+// transactions from the reader backend, takes the channel of every successful forceOpen
+// and prints the ones whose state is not "closed". A session that is running at that
+// moment shows up too, so read it next to the daemon log.
 // @polkadot/api comes from the official CLI's dependency tree under cli\ (gitignored).
 const { ApiPromise, WsProvider } = require('./cli/node_modules/@polkadot/api');
 
 const RPC = process.env.FLOP_RPC || 'wss://testnet.flop.network';
 const AGENT = process.env.FLOP_AGENT || '5ED4bNNKCq6miyYyyeURuNWpirECfuDxt465aAtEY1VwQoZY';
-const ids = process.argv.slice(2);
+const MINE = process.argv.includes('--open');
+const ids = process.argv.slice(2).filter((arg) => arg !== '--open');
+const READER = 'https://testnet-reader.flop.network/api';
+
+// openedChannels: the ids of the channels the wallet's latest successful forceOpens created
+const openedChannels = async () => {
+  const get = async (path) => {
+    const response = await fetch(READER + path, { headers: { 'User-Agent': 'flop-agent-daily' }, signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error('reader ' + response.status + ' on ' + path);
+    return response.json();
+  };
+  const list = await get('/accounts/' + AGENT + '/transactions');
+  const found = [];
+  for (const tx of list.slice(0, 30)) {
+    if (tx.method !== 'forceOpen' || !tx.success) continue;
+    const detail = await get('/transactions/' + tx.hash);
+    for (const event of detail.events || []) {
+      const data = event.data || {};
+      const id = event.method === 'ForceOpenRequested' && (Array.isArray(data) ? data[0] : data.channelId);
+      if (id && !found.includes(id)) found.push(id);
+    }
+  }
+  return found;
+};
 
 (async () => {
   const api = await ApiPromise.create({ provider: new WsProvider(RPC), noInitWarn: true });
@@ -22,6 +52,25 @@ const ids = process.argv.slice(2);
   // is the free balance minus the deposit and a transaction fee.
   const deposit = api.consts.balances.existentialDeposit;
   console.log('existentialDeposit', deposit.toString(), '(', flop(deposit.toString()), 'FLOP )');
+  if (MINE) {
+    let found;
+    try {
+      found = await openedChannels();
+    } catch (error) {
+      console.log('open unknown (reader backend:', error.message + ')');
+      found = [];
+    }
+    const live = [];
+    for (const id of found) {
+      const raw = await api.query.computeChannel.channels(id);
+      if (!raw.isSome) continue;
+      const channel = raw.unwrap().toJSON ? raw.unwrap().toJSON() : raw.unwrap();
+      const state = channel.state && typeof channel.state === 'object' ? Object.keys(channel.state)[0] : String(channel.state);
+      if (state !== 'closed') live.push({ id, state, escrow: flop(channel.escrow), miner: channel.miner, openedAt: channel.openedAt });
+    }
+    if (!live.length) console.log('open none (' + found.length + ' channels opened in the latest 30 transactions, all closed)');
+    for (const item of live) console.log('open', item.id, item.state, 'escrow', item.escrow, 'FLOP miner', item.miner, 'openedAt', item.openedAt);
+  }
   for (const id of ids) {
     const raw = await api.query.computeChannel.channels(id);
     if (!raw.isSome) {
