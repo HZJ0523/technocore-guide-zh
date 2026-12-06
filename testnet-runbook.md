@@ -73,6 +73,15 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-06(续)— 更正:9 FLOP 不是全网门槛;会话下限回到 3.5 作为自救;费用上限;候选分散
+
+- **12-04 的"最低会话金额变成 9 FLOP"是错的**。回 `503 … or open with 9 FLOP or more` 的是 `138-201-203-184.sslip.io` 一家;它在社区目录 `flopmesh.com/api/miners` 里没有记录,`pick_miners.py` 把缺失的最低 escrow 当 0,于是三台都被选进了 6.5 FLOP 的会话。12-06 03:30 UTC 的实测:成交指数里 198 个矿工一小时内有过结算,其中 160 个在 flopmesh 公布了最低 escrow — 0.1(1)、0.5(2)、2.5、2.9、3.0、3.5(4)、4.0(4)、**4.5(63)**、4.9、5.0(10)、5.5(6)、6.0(17)、6.6–6.8(19)、7.0–7.8(14)、8.0(1)、8.5(7)、**9.0(6)、9.5(1)**、60(1);38 个没有公布。官方 offer 信箱(3,846 条)前 100 条的签名 `minEscrow`:0.0(17)、0.1、0.2、0.5(3)、0.9、3.5、4.5(8)…6.5(27)…16(5)。
+- **`pick_miners.py` 改两处**:①未公布的最低 escrow 按 9.0 计(只在金额 ≥ 9 时入选);②每个运营方最多 2 台 — 主机名按域名归并,`sslip.io`、`duckdns.org`、`trycloudflare.com`、`sytes.net`、`ts.net` 这类公共后缀取三段。12-03 的 4 个候选是同一家的 4 台,它一停服就全败。
+- **`MIN_ESCROW` 9.0 → 3.5**:补"失败后的自救"。按 9.0 的下限,一次会话失败(escrow 退回、只赔手续费)后钱包剩约 9.6 FLOP,扣掉 1.25 倍费用预留是 6.5 — 过不了门,开不了下一笔,就没有结算,续领被 `rolloverRequiresSpend` 挡住,永远卡死。回到 3.5 后,6.5 可以开一笔小会话(有矿工公布 0.1–4.5),结算即恢复续领资格。
+- **费用上限 `MAX_FEES=2.6`**(开通道费 + 恢复费 ≈ 100 倍乘数):12-05 的 90 次读数在 95–836 倍;100 倍时一次失败赔 2.5 FLOP,连败两次后剩约 7.1,还能开 3.9;150 倍时一次失败赔 3.8,连败两次剩 4.6,要等到 33 倍才开得了。所以 100 倍是上限。
+- **验证**:自测 23 项;`plan_session` 用伪造状态 — 12.18 FLOP @95 倍 → escrow 9.029、6 个候选;9.6 @100 倍 → 6.465,候选公布的最低 escrow 都 ≤ 6.47;5.0 @100 倍 → 等;12.18 @150 倍 → 等。`pick_miners.py` @9.99 / 6.0:mintfleet ×2、`95-216-35-23.sslip.io` ×2、`m50.flopmesh.com`、`miner.shachopra.xyz`;@3.5:`m50.flopmesh.com`、`miner-01.technocore-lab.com`、`miner4.validotgo.com`、`miner01.fafadawang.net`、`miner.kitemeridian.com`。
+- **社区新页**:`flopmesh.com/batch-agent-runner`("High-Throughput 10–50 FLOP Multi-Wallet Batch Agent Runner" — 多钱包批量工具,官方规则明令禁止,不碰)、`/api/transparency`、`/arthur-hayes-flop-thesis`、`/how-to-mine-flop-testnet`。
+
 ## 2026-12-06 — 费率乘数 95–836 倍,整天开不了;领水门有 bug,错过一次
 
 - **12-05 全天的采样**(守护进程每 10 分钟一行 `gate fee_high`,每行带 `free`、`open_fee`、`recover_fee`):09:55 UTC 到 12-06 01:30 UTC 共 90 次,乘数 95–836 倍,中位数 287 倍。低于 200 倍的 25 次,低于 150 倍的只有 9 次:10:05 的 140、19:59 的 128、20:40 的 140、23:05–23:57 的 122 / 116 / 102 / 126、**12-06 00:38 的 95**、01:30 的 142。按小时的中位数在 UTC 23 点最低(126 倍),01 点 162 倍;白天多在 300–550 倍。

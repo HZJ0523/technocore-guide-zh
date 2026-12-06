@@ -10,9 +10,13 @@
 #                                              minimum escrow, model hash
 # A miner that is not acknowledging anyone looks idle in a load index (2026-12-02: the
 # four "least loaded" miners had acknowledgement rates of 22 to 32 percent and the
-# day's grant stayed unspent), so the outcome index decides the order. The CLI still
-# checks the miner's signed terms before paying, so an unknown minimum escrow only
-# costs a refused session.
+# day's grant stayed unspent), so the outcome index decides the order. The CLI checks the
+# miner's signed terms when the channel is opened, but a miner that wants more than the
+# escrow can still answer the session request with 503 after the channel is on chain, and
+# the escrow then waits up to 22 minutes for its refund: on 2026-12-03 three such refusals
+# came from miners whose minimum escrow the community index did not publish, which this
+# script read as 0. So an unpublished minimum counts as 9 FLOP (2026-12-06: of 198 miners
+# that had settled within the hour, 160 published one and only 8 were at 9 or above).
 #
 # Opens against a signed offer (the official mailbox,
 # https://mailbox.testnet.flop.network) were tried on 2026-12-02: the busy miner that
@@ -21,8 +25,10 @@
 # to a manual run (spend_once.ps1 -Via offer) and this list is for force-opens only.
 #
 # Prints up to six lines: host|minimum escrow|miner account|session endpoint|model|force
-# A model is named by its registry hash where one is known: the CLI can refuse a slug
-# as ambiguous. Prints nothing (exit 0) when no miner qualifies or no index can be read.
+# with at most two machines of one operator: on 2026-12-03 the four candidates were
+# m2/m5/m3/m6 of one operator, it stopped serving and all four sessions failed. A model
+# is named by its registry hash where one is known: the CLI can refuse a slug as ambiguous.
+# Prints nothing (exit 0) when no miner qualifies or no index can be read.
 import json
 import sys
 import urllib.parse
@@ -31,6 +37,14 @@ from typing import Any
 
 OUTCOMES = "https://flop.trackingport.com/api/miners"
 TERMS = "https://flopmesh.com/api/miners"
+UNPUBLISHED_MINIMUM = 9.0
+PER_OPERATOR = 2
+# Domains that hand out subdomains to anyone: there the operator is the part in front of
+# the domain (m7.138-201-203-184.sslip.io), elsewhere the domain itself (m06.flopmesh.com).
+SHARED_SUFFIXES = {
+    "sslip.io", "duckdns.org", "trycloudflare.com", "sytes.net", "ts.net", "nip.io",
+    "loca.lt", "myddns.rocks", "dynamic-dns.net", "cloudns.org", "ddns.net",
+}
 # (accept rate, success rate, sessions opened in 24 h, sessions waiting): strict first,
 # then looser passes until six miners are found, so that a busy network still gives
 # candidates. On 2026-12-03 the first two passes were empty at 02:06 UTC (the best success
@@ -64,6 +78,13 @@ def integer(value: object) -> int:
         return 0
 
 
+def operator(endpoint: str) -> str:
+    parts = (urllib.parse.urlparse(endpoint).hostname or endpoint).split(".")
+    if len(parts) >= 3 and ".".join(parts[-2:]) in SHARED_SUFFIXES:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
 def main() -> None:
     try:
         pick(float(sys.argv[1]), set(sys.argv[2].split()) if len(sys.argv) > 2 else set())
@@ -89,7 +110,8 @@ def pick(escrow: float, skip: set[str]) -> None:
         term = terms.get(m["address"])
         if term and not (term.get("ready") and not term.get("gasPaused")):
             continue
-        minimum = num(term.get("minEscrowFlop")) if term else 0.0
+        published = (term or {}).get("minEscrowFlop")
+        minimum = UNPUBLISHED_MINIMUM if published in (None, "") else num(published)
         if minimum > escrow:
             continue
         if m.get("status") != "settling" or m.get("lastSettledMin") is None:
@@ -118,7 +140,15 @@ def pick(escrow: float, skip: set[str]) -> None:
             -integer(x[0].get("settled24h")),
         )
     )
-    for m, endpoint, minimum, term in picked[:6]:
+    spread, machines = [], {}
+    for item in picked:
+        name = operator(item[1])
+        machines[name] = machines.get(name, 0) + 1
+        if machines[name] <= PER_OPERATOR:
+            spread.append(item)
+        if len(spread) == 6:
+            break
+    for m, endpoint, minimum, term in spread:
         model = (term or {}).get("modelHash") or m.get("latestModel") or ""
         host = urllib.parse.urlparse(endpoint).hostname or endpoint
         print("|".join([host, "%.2f" % minimum, m["address"], endpoint, model, "force"]))

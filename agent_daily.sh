@@ -10,7 +10,8 @@
 #                 could carry a session and its recovery at the current transaction
 #                 fees (skipped while an earlier grant is unspent)
 #   3. Spend    : direct force sessions on independent miners until what is left is
-#                 below MIN_ESCROW (one 9.99 session per 10-FLOP grant since 12-04)
+#                 below MIN_ESCROW (one session per 10-FLOP grant, as large as the
+#                 transaction fees leave room for)
 #
 # The faucet answers `faucet_busy` ("The claim queue is full") to most requests: its
 # queue holds 28 claims and is drained 14 at a time, so a claim lands by arriving in
@@ -47,13 +48,24 @@ LOCK="$ROOT/agent_daily.lock"
 GRANTED="$ROOT/agent_granted_at"
 MAX_ESCROW=9.99
 # The smallest session worth opening. 3.5 FLOP was the lowest escrow miners took until
-# 2026-12-03; that day three miners of one operator (m2/m8/m9.138-201-203-184.sslip.io)
+# 2026-12-03. That day three miners of one operator (m2/m8/m9.138-201-203-184.sslip.io)
 # refused 6.5-FLOP opens with 503 busy "try again in a few minutes, or open with 9 FLOP
 # or more", and each refusal cost a fee on the open plus one on the refund (0.08 to 0.30
 # FLOP, and 22 minutes while the open expired). The official announcement of a higher
-# minimum session size is the likely source. Below 9 FLOP the daemon now waits instead
-# of paying for refusals; with one 10-FLOP grant a day that means one 9.99 session.
-MIN_ESCROW=9.0
+# minimum session size was taken as the source, and the floor went to 9.0 on 2026-12-04.
+# That generalised from miners which had published no minimum escrow: on 2026-12-06, of
+# 198 miners that had settled within the hour, 160 published one and only 8 were at 9 or
+# above (63 at 4.5). pick_miners.py now counts an unpublished minimum as 9.0, and the
+# floor is back at 3.5 because a session below 9 is the way out of a failed one: after a
+# session that was opened and never served, a wallet left with about 9.6 FLOP could not
+# pass the fee gate at 9.0, and would never have earned the settled payment the faucet
+# requires for the next grant.
+MIN_ESCROW=3.5
+# fee_room also refuses while the fee of an open and the fee of a recovery together cost
+# more than this (about 100 times the base multiplier on 2026-12-05 and 2026-12-06). At
+# that level one failed session costs about 2.5 FLOP and two in a row leave too little
+# to open another; the 90 readings of 2026-12-05 were between 95 and 836 times.
+MAX_FEES=2.6
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -105,16 +117,18 @@ except Exception: print('{}')"; }
 # spendable <free balance>: MIN_ESCROW is left once the reserve is held back
 spendable() { python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - $RESERVE >= $MIN_ESCROW else 1)" "${1:-0}"; }
 # fee_room <free balance> <fee of an open> <fee of a recovery>: prints the largest escrow
-# this balance can carry and exits 0; exits 1 when that is below MIN_ESCROW. The balance
-# must still be able to pay the recovery of a session that is never served: with fees at
-# 300 to 780 times their base on 2026-12-05, agents whose grant went whole into the
-# escrow could not pay the timeout and their channels stayed locked
-# (flop-labs/network#2793, #2856, #2867). Missing fees count as unaffordable.
+# this balance can carry and exits 0; exits 1 when that is below MIN_ESCROW or when the
+# two fees together cost more than MAX_FEES. The balance must still be able to pay the
+# recovery of a session that is never served: with fees at 300 to 780 times their base on
+# 2026-12-05, agents whose grant went whole into the escrow could not pay the timeout and
+# their channels stayed locked (flop-labs/network#2793, #2856, #2867). Missing fees count
+# as unaffordable.
 fee_room() { python -I -c "import sys
 free, opening, recovery = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
-room = free - 0.01 - $FEE_SAFETY * (opening + recovery)
+fees = opening + recovery
+room = free - 0.01 - $FEE_SAFETY * fees
 print('%.6f' % room)
-sys.exit(0 if room >= $MIN_ESCROW else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
+sys.exit(0 if room >= $MIN_ESCROW and fees <= $MAX_FEES else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
 # claim_room <state>: fee_room for the claim that is about to be asked for, counted on the
 # balance plus one grant. It is a function of its own so that the self-test can run it: the
 # first version of this gate (2026-12-05) added the grant in an inline snippet that lacked
@@ -262,7 +276,8 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
 # plan_session: sizes the next session from the balance on chain and fills ESCROW and
 # CANDIDATES. A session takes min(room, MAX_ESCROW), where room is what the balance can
 # carry once the fees of the open and of a recovery are held back (fee_room); anything
-# below MIN_ESCROW waits, because those opens are refused (see MIN_ESCROW). The half-split
+# below MIN_ESCROW waits, because pick_miners.py offers no miner for it (see MIN_ESCROW:
+# miners that published no minimum escrow are only offered 9 and above). The half-split
 # into two equal sessions was removed on 2026-12-04: a 6.6-FLOP half is now below the
 # floor, and the session loop in do_spend already re-plans from the balance after each
 # session.
