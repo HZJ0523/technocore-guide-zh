@@ -115,6 +115,12 @@ free, opening, recovery = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv
 room = free - 0.01 - $FEE_SAFETY * (opening + recovery)
 print('%.6f' % room)
 sys.exit(0 if room >= $MIN_ESCROW else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
+# claim_room <state>: fee_room for the claim that is about to be asked for, counted on the
+# balance plus one grant. It is a function of its own so that the self-test can run it: the
+# first version of this gate (2026-12-05) added the grant in an inline snippet that lacked
+# "import sys", failed silently into the hidden window, and refused every claim, including
+# the 00:38 UTC one on 2026-12-06 that had room for a session.
+claim_room() { fee_room "$(python -I -c "import sys; print(float(sys.argv[1]) + 10)" "$(field free "$1")")" "$(field openFee "$1")" "$(field recoverFee "$1")"; }
 # granted: epoch seconds of the last grant, 0 when there was none
 granted() { local t; t=$(cat "$GRANTED" 2>/dev/null); case "$t" in ''|*[!0-9]*) t=0 ;; esac; echo "$t"; }
 # sleep_until <epoch seconds>, in short steps so a machine that slept resumes correctly
@@ -320,7 +326,7 @@ run_cycle() {
   if [ "$SPEND_ONLY" != 1 ] && [ $(( $(granted) + CLAIM_COOLDOWN )) -le "$(date +%s)" ] && ! spendable "$(field free "$s")"; then
     # The grant is asked for only when the balance it would give can carry a session and
     # its recovery: at a high fee multiplier the grant would sit unspent for its day.
-    fee_room "$(python -I -c "print(float(sys.argv[1]) + 10)" "$(field free "$s")")" "$(field openFee "$s")" "$(field recoverFee "$s")" > /dev/null \
+    claim_room "$s" > /dev/null \
       || { log "{\"step\":\"gate\",\"result\":\"fee_high\",\"free\":$(field free "$s"),\"open_fee\":$(field openFee "$s"),\"recover_fee\":$(field recoverFee "$s")}"; return 4; }
     do_claim; rc=$?; [ "$rc" -eq 0 ] || return "$rc"
   fi

@@ -31,6 +31,10 @@ check "fee_room holds fees back" "$(fee_room 20 0.5 0.9)" "18.240000"
 check "fee_room enough for a session" "$(fee_room 20 0.5 0.9 >/dev/null && echo yes || echo no)" "yes"
 check "fee_room too small for a session" "$(fee_room 12.18 3.43 6.27 >/dev/null && echo yes || echo no)" "no"
 check "fee_room without fees is unaffordable" "$(fee_room 20 >/dev/null && echo yes || echo no)" "no"
+# the claim gate on the exact numbers of 2026-12-06 00:38 UTC (room 9.03) and 01:30 UTC (7.55)
+check "claim_room lets a claim through at 95x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.8740513221950523,"recoverFee":1.6363269995533436}' 2>/dev/null)" "9.028751"
+check "claim_room waits at 142x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890926498067,"recoverFee":2.387}' >/dev/null && echo yes || echo no)" "no"
+check "claim_room without a balance waits" "$(claim_room '{}' >/dev/null && echo yes || echo no)" "no"
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"
