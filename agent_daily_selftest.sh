@@ -34,10 +34,18 @@ check "fee_room too small for a session" "$(fee_room 5 0.9 1.6 >/dev/null && ech
 # settled payment the faucet wants (2026-12-06): room 9.6 - 0.01 - 1.25 x 2.5 = 6.465
 check "fee_room lets a smaller session through" "$(fee_room 9.6 0.9 1.6)" "6.465000"
 check "fee_room without fees is unaffordable" "$(fee_room 20 >/dev/null && echo yes || echo no)" "no"
-check "fee_room refuses fees above the ceiling" "$(fee_room 20 2.0 1.0 >/dev/null && echo yes || echo no)" "no"
-# the claim gate on the exact numbers of 2026-12-06 00:38 UTC (room 9.03) and 01:30 UTC (7.55)
+check "fee_room refuses fees above the ceiling on a small balance" "$(fee_room 9.6 1.4 1.3 >/dev/null && echo yes || echo no)" "no"
+# above the ceiling a session is opened only when losing its fees still leaves a 3.5-FLOP
+# session at the ceiling (2026-12-07): the room must then be at least 3.5 + 1.25 x 2.6
+check "fee_room lets a full grant pay fees above the ceiling" "$(fee_room 20 2.0 1.0)" "16.240000"
+check "fee_room refuses 211x even on a full grant" "$(fee_room 12.1767238206876676 1.7623334966214175 3.0920581451000997 >/dev/null && echo yes || echo no)" "no"
+# the claim gate on the exact numbers of 2026-12-06 00:38 UTC (room 9.03), 2026-12-05 23:26 UTC
+# (fees 2.65, room 8.85; refused by the ceiling until 2026-12-07), 2026-12-06 01:30 UTC (fees
+# 3.69, room 7.55; the same) and 2026-12-06 04:23 UTC (fees 4.85, room 6.10; too much)
 check "claim_room lets a claim through at 95x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.8740513221950523,"recoverFee":1.6363269995533436}' 2>/dev/null)" "9.028751"
-check "claim_room waits at 142x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890926498067,"recoverFee":2.387}' >/dev/null && echo yes || echo no)" "no"
+check "claim_room lets a claim through at 115x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.9411395074684251,"recoverFee":1.709041247754791}' 2>/dev/null)" "8.853998"
+check "claim_room lets a claim through at 161x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890922909225,"recoverFee":2.386527029833978}' 2>/dev/null)" "7.548079"
+check "claim_room waits at 211x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.7623334966214175,"recoverFee":3.0920581451000997}' >/dev/null && echo yes || echo no)" "no"
 check "claim_room without a balance waits" "$(claim_room '{}' >/dev/null && echo yes || echo no)" "no"
 sleep 300 &
 SP=$!

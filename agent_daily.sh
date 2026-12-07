@@ -65,6 +65,14 @@ MIN_ESCROW=3.5
 # more than this (about 100 times the base multiplier on 2026-12-05 and 2026-12-06). At
 # that level one failed session costs about 2.5 FLOP and two in a row leave too little
 # to open another; the 90 readings of 2026-12-05 were between 95 and 836 times.
+# Since 2026-12-07 it is the level any balance may pay, not a ceiling for all: above it a
+# session is opened when the room it leaves is at least MIN_ESCROW plus FEE_SAFETY times
+# MAX_FEES, so that a session which is opened and never served still leaves a 3.5-FLOP
+# session at these fees. One grant on a 2.18-FLOP wallet can then pay up to about 4.3
+# FLOP in fees (about 190 times). The ceiling refused 15 of the 217 readings of
+# 2026-12-05 09:55 to 2026-12-07 02:12 UTC that had that room while one passed it, among
+# them 2026-12-05 23:05 to 23:26 UTC (fees 2.65 to 3.18, room 8.19 to 8.85) and
+# 2026-12-06 01:30 UTC (fees 3.69, room 7.55).
 MAX_FEES=2.6
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
@@ -122,13 +130,15 @@ spendable() { python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - $RESE
 # recovery of a session that is never served: with fees at 300 to 780 times their base on
 # 2026-12-05, agents whose grant went whole into the escrow could not pay the timeout and
 # their channels stayed locked (flop-labs/network#2793, #2856, #2867). Missing fees count
-# as unaffordable.
+# as unaffordable. Since 2026-12-07 fees above MAX_FEES pass when the room is at least
+# MIN_ESCROW plus FEE_SAFETY times MAX_FEES (see MAX_FEES).
 fee_room() { python -I -c "import sys
 free, opening, recovery = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
 fees = opening + recovery
 room = free - 0.01 - $FEE_SAFETY * fees
+floor = $MIN_ESCROW if fees <= $MAX_FEES else $MIN_ESCROW + $FEE_SAFETY * $MAX_FEES
 print('%.6f' % room)
-sys.exit(0 if room >= $MIN_ESCROW and fees <= $MAX_FEES else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
+sys.exit(0 if room >= floor else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
 # claim_room <state>: fee_room for the claim that is about to be asked for, counted on the
 # balance plus one grant. It is a function of its own so that the self-test can run it: the
 # first version of this gate (2026-12-05) added the grant in an inline snippet that lacked
