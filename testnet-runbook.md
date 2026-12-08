@@ -81,6 +81,7 @@
 - **官方页面**:`guide`(llms.txt)只多了 4 字节,仍没有 self-mining、最低会话、费用、固定价的字样;docs 仍写 `live, unscored`(Last updated 2026-11-24)。`faq`、`miner_t`、`ops`(新的 Operator Hub:批量矿工赞助门槛 10 个 H100 等效 = 4,000,000 Gₙ/s)、`releases`(镜像 0.1.650)哈希变了,新基线已存。
 - **docs 41 → 43 页**:`testnet-free-broker`(免费公共 API quickstart,免钱包、调用方不赚 voucher)、`testnet-free-broker-voucher-register`(赞助推理产生的 voucher 排除出未来主网分配,包括服务矿工那一份;#3158:FLOP Chat 钱包付费的回复不结算,Plan B 仍不可用)。
 - **S5**:#3171(CLI 0.11.1 下 0.6 FLOP 的 open 链上成功、CLI 报 outcome unknown,20 分钟后要 `timeout`)、#3173(费率高峰失败一笔被收 8.6 FLOP)。
+- **全盘复查(02:15 UTC)**:清单 14 项不变;费率上限、CLI 的 unknown-open、Plan B、社区新教程都不需要新项(分别由 S1 / S6、T1 的恢复流程、S5、记录覆盖)。offer 信箱 10,876 条;官方 GitHub 无新仓库,新合并 PR #3096 = 批量矿工赞助入口;flopmesh 透明度页 54 台校准主机中位 8,906 voucher。
 
 ## 2026-12-07 — 费用门重标定:2.6 的上限挡掉了 15 次能开的读数;新增 `fee_summary.py`
 

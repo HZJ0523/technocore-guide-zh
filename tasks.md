@@ -95,6 +95,16 @@
 
 ## 四、变更日志
 
+### 2026-12-08(续)— 全盘复查:没有新东西需要加进清单;四件可能的新面都已有现成覆盖
+- **清单:14 项,无增删**。逐项检查了"能不能删":今天一天里 S1(抓到 spec 1014049)、S2(41 → 43 页)、S3(CLI 0.11.1 是今天能开通道的前提)、S5(#3158 说明 Plan B 仍不可用)、S6(官方 X 12-07 的费率修复说明)全都产出了东西,没有满足"连续 5 次无产出"的降频条件。
+- **四个候选新项,都不加**:
+  - **费率上限是否落地**(官方说修复会"设上限",还没见到):运行时变化由 S1 的 spec 检查抓,公告由 S6 抓,`channel_state.js` 每天都打 `feeMultiplier` — 不用单独一项。
+  - **CLI 0.11.1 的"open 链上成功却报 unknown"**(#3171):T1 已有"结果未知 → 停手、查通道、等 20 分钟 timeout"的处理,`channel_lookup.js` 和 `channel_recover.ps1` 都在。
+  - **FLOP Chat Plan B 可用性**(#3158 回复不结算):S5 每天扫 issue,修复会带新 issue / 新回复。
+  - **社区新教程 / offer 信箱增长**:flopmesh 新增 `/flop-agent-cli-openai-router-tutorial`、`/flop-openrouter-litellm-broker-guide`、`/flop-testnet-vouchers-airdrop-guide`、`/live`、`/vouchers`、`/leaderboard`(记录,不跟 — 走 broker 不赚 voucher,和我方路线无关);官方 offer 信箱 3,573(12-04)→ **10,876** 条,以后可考虑把签名 `minEscrow` 并进选矿工,但不是每日任务。
+- **其余扫描**:官方 GitHub 仍是 8 个仓库,无新仓库、无新 PR(唯一新合并 #3096"共享 Testnet / Devnet 批量矿工赞助入口",12-07 09:24,对应 ops 页的 10 个 H100 等效门槛);sitemap 仍 37;releases.json 的 notices 段不变(CLI 镜像下限 0.1.172);flopmesh 透明度页:54 台校准主机持有 voucher,中位数 8,906.78、最大 92,898.86,矿工手续费腿总计 564,286.71;docs 仍写 `live, unscored`(和 11-30 起计分矛盾,#2505 已报过)。
+- **守护进程**:02:12 UTC 起 `still_trying`(faucet 队列忙),费率 1 倍,继续领。
+
 ### 2026-12-08 — 运行时 1014049,CLI 升到 0.11.1;费率修复落地,乘数 1 倍;docs 新增两个免费 broker 页面
 - **运行时 1014047 → 1014049**,CLI 0.11.0 报 `Unsupported runtime spec version 1014049` → 升级 `E:\flop\cli` 到 **CLI 0.11.1 + SDK 0.16.0 + client 0.3.0**(12-07 15:22–15:34 UTC 发布),`session run` 参数不变。**12-07 就是靠 S3 这条规则抓到的**(当天已在清单里记了 npm 新版本的依赖关系)。
 - **费率修复落地**:`feeMultiplier` = 1(12-05 到 12-07 是 400–1300 倍),forceOpenFee 0.0096、timeoutFee 0.014。官方 X 12-07 说修复"已在测试、把费用降下来并设上限、无生效日期";multiplier 已回 1,上限那一半还没见到。费用门现在随便过。
