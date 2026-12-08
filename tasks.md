@@ -103,7 +103,8 @@
   - **FLOP Chat Plan B 可用性**(#3158 回复不结算):S5 每天扫 issue,修复会带新 issue / 新回复。
   - **社区新教程 / offer 信箱增长**:flopmesh 新增 `/flop-agent-cli-openai-router-tutorial`、`/flop-openrouter-litellm-broker-guide`、`/flop-testnet-vouchers-airdrop-guide`、`/live`、`/vouchers`、`/leaderboard`(记录,不跟 — 走 broker 不赚 voucher,和我方路线无关);官方 offer 信箱 3,573(12-04)→ **10,876** 条,以后可考虑把签名 `minEscrow` 并进选矿工,但不是每日任务。
 - **其余扫描**:官方 GitHub 仍是 8 个仓库,无新仓库、无新 PR(唯一新合并 #3096"共享 Testnet / Devnet 批量矿工赞助入口",12-07 09:24,对应 ops 页的 10 个 H100 等效门槛);sitemap 仍 37;releases.json 的 notices 段不变(CLI 镜像下限 0.1.172);flopmesh 透明度页:54 台校准主机持有 voucher,中位数 8,906.78、最大 92,898.86,矿工手续费腿总计 564,286.71;docs 仍写 `live, unscored`(和 11-30 起计分矛盾,#2505 已报过)。
-- **守护进程**:02:12 UTC 起 `still_trying`(faucet 队列忙),费率 1 倍,继续领。
+- **守护进程**:02:12 UTC 起 `still_trying`(faucet 队列忙),费率 1 倍,02:59:41 UTC 领到,03:09:22 UTC 结算(见上一条)。
+- **`guide` 哈希 02:08 UTC 变、08:15 UTC 前又变回**(`f64bd336cb4a` → `85998756d9cd`,+4 字节 → 变回):内容改动被回滚,两次都没有 self-mining / 最低会话 / 费用的字样。基线已按当前值(`f64b…`)重存 — 页面在编辑,继续按 S1 的落地信号盯。哨兵原来按"150 轮 × 45 秒 = 112 分钟"推算到期时间不准(每轮实际要 1–2 分钟),已在 05:36 UTC 停掉重复实例、只留一班。
 
 ### 2026-12-08 — 运行时 1014049,CLI 升到 0.11.1;费率修复落地,乘数 1 倍;docs 新增两个免费 broker 页面
 - **运行时 1014047 → 1014049**,CLI 0.11.0 报 `Unsupported runtime spec version 1014049` → 升级 `E:\flop\cli` 到 **CLI 0.11.1 + SDK 0.16.0 + client 0.3.0**(12-07 15:22–15:34 UTC 发布),`session run` 参数不变。**12-07 就是靠 S3 这条规则抓到的**(当天已在清单里记了 npm 新版本的依赖关系)。
