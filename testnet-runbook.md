@@ -73,6 +73,15 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-08 — 运行时 1014049,CLI 0.11.1;费率修复落地(乘数 1 倍);docs 两个免费 broker 页面
+
+- **运行时 1014047 → 1014049**。CLI 0.11.0 直接报 `Unsupported runtime spec version 1014049`。npm 12-07 15:22–15:34 UTC 已发 CLI 0.11.1(SDK 0.16.0、client 0.3.0),升级后 `session run` 参数不变;SDK dist 里支持 1014039–1014049。
+- **费率回到 1 倍**:`feeMultiplier` = 1,forceOpenFee 0.0096、timeoutFee 0.014(12-05 到 12-07 是 400–1300 倍,直接原因见 #2845:98.2% 的 Normal 权重压在 `registerSessionEvidence` 上)。官方 X 12-07 说修复"已在测试、把费用降下来并设上限、无生效日期" — 降下来已见到,上限还没见到。费用门(12-07 重标定)现在随便过。
+- **守护进程**:12-07 09:43 UTC 随会话结束停了 16 小时 14 分(费率高的时候无可损失);12-08 02:06 UTC 换新 CLI 重启,02:12 UTC 起在领水。钱包 2.1767、voucher 49.211673。
+- **官方页面**:`guide`(llms.txt)只多了 4 字节,仍没有 self-mining、最低会话、费用、固定价的字样;docs 仍写 `live, unscored`(Last updated 2026-11-24)。`faq`、`miner_t`、`ops`(新的 Operator Hub:批量矿工赞助门槛 10 个 H100 等效 = 4,000,000 Gₙ/s)、`releases`(镜像 0.1.650)哈希变了,新基线已存。
+- **docs 41 → 43 页**:`testnet-free-broker`(免费公共 API quickstart,免钱包、调用方不赚 voucher)、`testnet-free-broker-voucher-register`(赞助推理产生的 voucher 排除出未来主网分配,包括服务矿工那一份;#3158:FLOP Chat 钱包付费的回复不结算,Plan B 仍不可用)。
+- **S5**:#3171(CLI 0.11.1 下 0.6 FLOP 的 open 链上成功、CLI 报 outcome unknown,20 分钟后要 `timeout`)、#3173(费率高峰失败一笔被收 8.6 FLOP)。
+
 ## 2026-12-07 — 费用门重标定:2.6 的上限挡掉了 15 次能开的读数;新增 `fee_summary.py`
 
 - **两天半没开会话,原因分两层**。把 `agent_daily.log` 里 12-05 09:55 → 12-07 02:12 UTC 的 217 次 `fee_high` 读数逐条重算 room(领水前 `free + 10 − 0.01 − 1.25 × 费用`):按 12-06 定的"费用合计 ≤ 2.6"只放过 1 次(12-06 00:38 UTC,被领水门的 bug 拒了);另有 **15 次 room 在 6.76–8.85 之间**被上限挡掉 — 12-05 10:05–23:57 UTC 十次,12-06 00:17–03:52 UTC 五次。它们本来能开 6.8–8.9 的会话。12-06 那条上限是按"同一费率下连败两次"推的,没有用到余额:余额够的时候,高费率的会话失败一次之后仍然开得起低费率的会话。
