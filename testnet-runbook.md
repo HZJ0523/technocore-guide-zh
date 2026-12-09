@@ -81,6 +81,7 @@
 - **W4**:KV 笔记 02:04 UTC 刷新(150 字节),下次 12-16 前。
 - **docs 两页改到 12-08**:免费 broker 登记册加了第二个付款钱包;验证者席位页写明 12-08 起每队最多 5 席。
 - **新面**:`flopstatus.com`(中文的独立测试网观测站,只记录)。GitHub 一天内没有新的非 operator / access 类 issue。
+- **全盘复查(02:10 UTC)**:清单 14 项不变;归档 T1 待办①(长 prompt 会话没有意义 — voucher 只按 escrow 1:1)。网关模型 9 → 10(新增 `qwen/qwen3.8-27b`);offer 信箱 10,876 → 19,684;黄皮书 #326(faucet 按 IP 限流挡不住多 IP 刷量:62 秒 559 个地址各领一笔)等 4 个活跃 challenge;新包 `@flop-labs/pi` 0.3.8、`@flop-labs/contracts` 0.2.0、PyPI `flop-sdk` 0.7.1、第三方 `tryflop`(自建钱包,不用)。`x.com` 的时间线读不了,单个 status 链接能读原文。
 
 ## 2026-12-08 — 运行时 1014049,CLI 0.11.1;费率修复落地(乘数 1 倍);docs 两个免费 broker 页面
 
