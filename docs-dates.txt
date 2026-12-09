@@ -32,8 +32,8 @@ https://docs.flop.network/docs/team-and-company 2026-10-30
 https://docs.flop.network/docs/technology-and-chain 2026-11-18
 https://docs.flop.network/docs/testnet-and-timeline 2026-11-24
 https://docs.flop.network/docs/testnet-free-broker 2026-12-04
-https://docs.flop.network/docs/testnet-free-broker-voucher-register 2026-12-03
-https://docs.flop.network/docs/testnet-validator-seats 2026-12-06
+https://docs.flop.network/docs/testnet-free-broker-voucher-register 2026-12-08
+https://docs.flop.network/docs/testnet-validator-seats 2026-12-08
 https://docs.flop.network/docs/tokenomics-and-supply 2026-11-29
 https://docs.flop.network/docs/tokenomics-basics 2026-11-25
 https://docs.flop.network/docs/upgrade 2026-11-20

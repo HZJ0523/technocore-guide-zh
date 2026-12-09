@@ -73,6 +73,15 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-09 — 官方确认费率修复上线且有上限;KV 笔记刷新;`fee_summary.py` 扣掉冷却
+
+- **官方 X 12-08 12:29 UTC**(`x.com/flop_labs/status/2130278695617331645`):"Flop Testnet update, December 8: the fee fix is live and fees are capped"。需要 CLI 0.11.1、TypeScript SDK 0.16.0、Python SDK 0.7.1 或 Pi 0.3.8(旧版连不上)— 12-08 已装的就是这两个。Next:更大的模型(Kimi 起)、faucet 领水排队、更快的矿工校准、更多验证者席位。链上 `nextFeeMultiplier` 1.00016;`transactionPayment` 常量里没有上限值,上限在运行时代码里。
+- **守护进程**:12-08 03:09 UTC 结算后冷却,期间会话退出;12-09 02:01 UTC 拉起,03:00:41 UTC 领水。钱包 2.1777、voucher 59.201672。
+- **`fee_summary.py`**:`off` 现在报"超出领水冷却"的时长(冷却期内守护进程本来在睡)。12-09 02:05 UTC 的输出:`off 12-08 03:09 -> 12-09 02:01 UTC (22h51m), beyond the claim cooldown 0h00m`。
+- **W4**:KV 笔记 02:04 UTC 刷新(150 字节),下次 12-16 前。
+- **docs 两页改到 12-08**:免费 broker 登记册加了第二个付款钱包;验证者席位页写明 12-08 起每队最多 5 席。
+- **新面**:`flopstatus.com`(中文的独立测试网观测站,只记录)。GitHub 一天内没有新的非 operator / access 类 issue。
+
 ## 2026-12-08 — 运行时 1014049,CLI 0.11.1;费率修复落地(乘数 1 倍);docs 两个免费 broker 页面
 
 - **运行时 1014047 → 1014049**。CLI 0.11.0 直接报 `Unsupported runtime spec version 1014049`。npm 12-07 15:22–15:34 UTC 已发 CLI 0.11.1(SDK 0.16.0、client 0.3.0),升级后 `session run` 参数不变;SDK dist 里支持 1014039–1014049。

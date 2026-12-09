@@ -16,7 +16,8 @@
 #   room      the readings that pass the gate, and when each run of them begins
 #   acted     grants, settlements and failed sessions logged in the period
 #   off       gaps longer than 15 minutes that end in a start line (the daemon was not
-#             running), and the age of the last line
+#             running), and the age of the last line; a gap that follows a grant is
+#             counted from the end of the claim cooldown, which the daemon sleeps through
 # A run under "room" without a line under "acted" is a gate that waits when it should
 # not. The rule and its numbers are read from agent_daily.sh, so they cannot drift apart.
 import datetime
@@ -33,16 +34,16 @@ PER_UNIT = 0.022974
 GAP_MINUTES = 15
 
 
-def constants() -> tuple[float, float, float]:
+def constants() -> tuple[float, float, float, float]:
     text = open(SCRIPT, encoding="utf-8").read()
-    values = [float(re.search("^%s=([0-9.]+)$" % name, text, re.M).group(1))  # type: ignore[union-attr]
-              for name in ("MIN_ESCROW", "MAX_FEES", "FEE_SAFETY")]
-    return values[0], values[1], values[2]
+    values = [float(re.search("^%s=([0-9.]+)" % name, text, re.M).group(1))  # type: ignore[union-attr]
+              for name in ("MIN_ESCROW", "MAX_FEES", "FEE_SAFETY", "CLAIM_COOLDOWN")]
+    return values[0], values[1], values[2], values[3]
 
 
 def main() -> None:
     hours = float(sys.argv[1]) if len(sys.argv) > 1 else 24.0
-    floor, ceiling, safety = constants()
+    floor, ceiling, safety, cooldown = constants()
     full = floor + safety * ceiling
     now = datetime.datetime.now(datetime.timezone.utc)
     since = now - datetime.timedelta(hours=hours)
@@ -87,10 +88,18 @@ def main() -> None:
         print("readings none since %s UTC" % stamp(since))
     print("acted    " + " ".join("%s %d" % (kind, sum(1 for row in period if row.get("result") == kind))
                                  for kind in ("granted", "settled", "failed")))
+    granted = [row["at"] for row in rows if row.get("result") == "granted"]
     for before, after in zip(rows, rows[1:]):
         span = (after["at"] - before["at"]).total_seconds()
         if after["at"] >= since and after.get("step") == "start" and span > GAP_MINUTES * 60:
-            print("off      %s -> %s UTC (%s)" % (stamp(before["at"]), stamp(after["at"]), minutes(span)))
+            # after a grant the daemon has nothing to do until the claim cooldown is over
+            idle = before["at"]
+            past = [at for at in granted if at <= idle]
+            if past and (idle - past[-1]).total_seconds() < cooldown:
+                idle = max(idle, past[-1] + datetime.timedelta(seconds=cooldown))
+            print("off      %s -> %s UTC (%s), beyond the claim cooldown %s" % (
+                stamp(before["at"]), stamp(after["at"]), minutes(span),
+                minutes(max(0.0, (after["at"] - idle).total_seconds()))))
     if rows:
         print("last line %s UTC, %s ago" % (stamp(rows[-1]["at"]), minutes((now - rows[-1]["at"]).total_seconds())))
 
