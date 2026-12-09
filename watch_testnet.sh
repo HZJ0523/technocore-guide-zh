@@ -35,6 +35,9 @@ f=d.get('faucet',{})
 # with every grant; only its limits belong in a rule fingerprint.
 agent={k:v for k,v in (f.get('agent') or {}).items() if k!='pools'}
 agent['poolLimits']={k:v.get('limitFlop') for k,v in ((f.get('agent') or {}).get('pools') or {}).items()}
+# agent.queue (since 2026-12-09) carries how many claims are waiting, which changes all day;
+# its capacity and whether it accepts are the rule.
+if isinstance(agent.get('queue'),dict): agent['queue']={k:v for k,v in agent['queue'].items() if k!='waiting'}
 cfg={k:f.get(k) for k in ('anonymous','linked','perClient')}; cfg['agent']=agent
 cfg['dailyCapLimit']=(f.get('dailyCap') or {}).get('limitFlop')
 print(hashlib.sha256(json.dumps(cfg,sort_keys=True).encode()).hexdigest()[:12])" 2>/dev/null; }

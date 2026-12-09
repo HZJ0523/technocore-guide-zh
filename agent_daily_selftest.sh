@@ -9,6 +9,8 @@ cd /e/flop || exit 1
 source <(sed -n '1,/^# ---------------------------------------------------------------- main/p' agent_daily.sh | sed '$ d')
 STATE=$(mktemp -u /tmp/agent_selftest_state.XXXXXX).json
 LOCK=$(mktemp -u /tmp/agent_selftest_lock.XXXXXX)
+LOG=$(mktemp -u /tmp/agent_selftest_log.XXXXXX)
+GRANTED=$(mktemp -u /tmp/agent_selftest_granted.XXXXXX)
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; fail=1; fi; }
 j='{"http":429,"reason":"address_cooldown","retryAfterSeconds":6229,"success":false}'
@@ -47,6 +49,28 @@ check "claim_room lets a claim through at 115x" "$(claim_room '{"free":2.1767238
 check "claim_room lets a claim through at 161x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890922909225,"recoverFee":2.386527029833978}' 2>/dev/null)" "7.548079"
 check "claim_room waits at 211x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.7623334966214175,"recoverFee":3.0920581451000997}' >/dev/null && echo yes || echo no)" "no"
 check "claim_room without a balance waits" "$(claim_room '{}' >/dev/null && echo yes || echo no)" "no"
+# the faucet takes claims asynchronously since 2026-12-09: only an answer that carries a paid
+# transaction is a grant. The first is the answer of 2026-12-09 03:32 UTC as the daemon
+# re-encodes it, the second the faucet's own compact JSON.
+g='{"success": true, "amount": 10, "tier": "anon_agent", "txHash": "0x7d8aefecb30ba51cad75b950a1334275b78a4b19e353dd17dd22f0d470e92ebb", "status": "included", "http": 200}'
+check "grant_paid accepts a paid grant" "$(grant_paid "$g")" '"txHash": "0x7d8aefecb30ba51cad75b950a1334275b78a4b19e353dd17dd22f0d470e92ebb"'
+check "grant_paid accepts the faucet's compact answer" "$(grant_paid '{"success":true,"txHash":"0x7d8aefecb30ba51cad75b950a1334275b78a4b19e353dd17dd22f0d470e92ebb"}')" '"txHash":"0x7d8aefecb30ba51cad75b950a1334275b78a4b19e353dd17dd22f0d470e92ebb"'
+check "grant_paid refuses a request only queued" "$(grant_paid '{"success":true,"status":"queued","position":29,"http":200}')" ""
+check "grant_paid refuses a short hash" "$(grant_paid '{"txHash":"0x1234","http":200}')" ""
+# claim_step on faked faucet answers: a queued request keeps its nonce and waits, only a paid
+# transaction is a grant, a busy refusal forgets the nonce (2026-12-09, asynchronous claims)
+claim_once() { echo '{"success":true,"status":"queued","position":29,"http":200}'; }
+set_pending 1796787166453; claim_step
+check "claim_step waits on a queued answer" "$CLAIM_RC $(pending_nonce) $NEXT_WAIT" "2 1796787166453 105"
+claim_once() { echo '{"http":202,"success":true,"retryAfterSeconds":30}'; }
+claim_step
+check "claim_step waits on an accepted answer" "$CLAIM_RC $(pending_nonce) $NEXT_WAIT" "2 1796787166453 75"
+claim_once() { echo '{"success": true, "amount": 10, "txHash": "0x7d8aefecb30ba51cad75b950a1334275b78a4b19e353dd17dd22f0d470e92ebb", "status": "included", "http": 200}'; }
+claim_step
+check "claim_step grants on a paid answer" "$CLAIM_RC $(pending_nonce)$([ -f "$GRANTED" ] && echo granted)" "0 granted"
+claim_once() { echo '{"http":503,"reason":"faucet_busy","error":"The claim queue is full"}'; }
+set_pending 1796787166453; claim_step
+check "claim_step forgets a busy nonce" "$CLAIM_RC $(pending_nonce)" "3 "
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"
@@ -55,5 +79,6 @@ kill "$SP" 2>/dev/null; wait "$SP" 2>/dev/null
 rm -f "$LOCK"
 acquire_lock && echo "ok   lock acquired when free (pid $$)" || { echo "FAIL lock: could not acquire"; fail=1; }
 rm -f "$LOCK"
+rm -f "$LOG" "$GRANTED"
 [ "$fail" = 0 ] && echo "ALL OK" || echo "SOME CHECKS FAILED"
 exit "$fail"

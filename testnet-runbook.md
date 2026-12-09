@@ -82,6 +82,9 @@
 - **docs 两页改到 12-08**:免费 broker 登记册加了第二个付款钱包;验证者席位页写明 12-08 起每队最多 5 席。
 - **新面**:`flopstatus.com`(中文的独立测试网观测站,只记录)。GitHub 一天内没有新的非 operator / access 类 issue。
 - **全盘复查(02:10 UTC)**:清单 14 项不变;归档 T1 待办①(长 prompt 会话没有意义 — voucher 只按 escrow 1:1)。网关模型 9 → 10(新增 `qwen/qwen3.8-27b`);offer 信箱 10,876 → 19,684;黄皮书 #326(faucet 按 IP 限流挡不住多 IP 刷量:62 秒 559 个地址各领一笔)等 4 个活跃 challenge;新包 `@flop-labs/pi` 0.3.8、`@flop-labs/contracts` 0.2.0、PyPI `flop-sdk` 0.7.1、第三方 `tryflop`(自建钱包,不用)。`x.com` 的时间线读不了,单个 status 链接能读原文。
+- **第十笔结算**:03:32:56 UTC 领水(`0x7d8aefec…`,50 次才中),03:52:59 UTC settled(escrow 9.989999、矿工 `5Hh4nv6Z…`、settle `0xda6838c9…`),voucher 59.201672 → **69.191671**。钱包 2.1787623476376674、nonce 28。
+- **05:48 UTC faucet 领水排队上线**(`/chain` `asyncClaims: true`;`agent.queue` 容量 2,800)。守护进程加固:只有回包带已付 `txHash` 的 200 才算领到,没有的 200 和 202 按"排队中"保留 nonce、等 `retryAfterSeconds`(默认 60 秒)+ 45 秒再问;自测 35 项。哨兵的 faucet 哈希剔除 `queue.waiting`。排队回包的真实样子要等下一次领水(12-10 约 03:33 UTC)看日志 `pending` 行。
+- **SDK 0.16.0 CHANGELOG**:乘数 > 50 倍默认拒开会话;Qwen3.8 用 v2 回合。
 
 ## 2026-12-08 — 运行时 1014049,CLI 0.11.1;费率修复落地(乘数 1 倍);docs 两个免费 broker 页面
 

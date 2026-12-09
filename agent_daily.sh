@@ -176,6 +176,13 @@ for line in sys.stdin:
     d['http']=code; print(json.dumps(d)); break
 else: print(json.dumps({'http':0,'error':'no answer from the claim script'}))"; }
 CLAIM_RC=1; NEXT_WAIT=0
+# grant_paid <faucet answer>: prints the transaction hash when the answer is a grant the
+# faucet has paid (a 0x hash of 64 hex digits, the shape the official SDK requires too), and
+# nothing when the request was only taken into the claim queue. The faucet serves agent
+# claims asynchronously since 2026-12-09 05:48 UTC (/chain says asyncClaims, /limits has
+# agent.queue): an accepted request is paid when its turn comes, and the same nonce asked
+# again returns that request until it is included. Until then the grant is not spendable.
+grant_paid() { echo "$1" | grep -oE '"txHash": ?"0x[0-9a-fA-F]{64}"'; }
 # claim_step: one request. Sets CLAIM_RC: 0 granted, 1 refused for good, 2 not eligible
 # yet (NEXT_WAIT in seconds), 3 busy or unknown (nothing to do but try again).
 claim_step() {
@@ -189,8 +196,18 @@ claim_step() {
       log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}"; return ;;
   esac
   case "$http" in
-    200) set_pending ""; date +%s > "$GRANTED"; CLAIM_RC=0
-         log "{\"step\":\"claim\",\"result\":\"granted\",\"nonce\":\"$nonce\",\"answer\":$out}" ;;
+    200) if [ -n "$(grant_paid "$out")" ]; then set_pending ""; date +%s > "$GRANTED"; CLAIM_RC=0
+           log "{\"step\":\"claim\",\"result\":\"granted\",\"nonce\":\"$nonce\",\"answer\":$out}"
+         else # taken into the claim queue, not paid yet: wait, then ask again with the same nonce
+           set_pending "$nonce"; CLAIM_RC=2
+           [ -z "$retry" ] && retry=60
+           NEXT_WAIT=$(( retry + 45 ))
+           log "{\"step\":\"claim\",\"result\":\"pending\",\"nonce\":\"$nonce\",\"wait_seconds\":$NEXT_WAIT,\"answer\":$out}" ; fi ;;
+    202) # accepted for later payment: the same request is asked again after the wait
+         set_pending "$nonce"; CLAIM_RC=2
+         [ -z "$retry" ] && retry=60
+         NEXT_WAIT=$(( retry + 45 ))
+         log "{\"step\":\"claim\",\"result\":\"pending\",\"nonce\":\"$nonce\",\"wait_seconds\":$NEXT_WAIT,\"http\":202,\"answer\":$out}" ;;
     401|400|403|404) set_pending ""; CLAIM_RC=1
          log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}" ;;
     429) # the wallet's own limit, a cooldown, or the shared cap: wait, then ask again with the same nonce
