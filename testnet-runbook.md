@@ -73,6 +73,13 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-10(再续)— 异步领水实测;`address_cooldown` 当等待是错的,已修;第十一笔结算
+
+- **异步领水**:07:19:36 UTC 回 `202 {"status":"pending","receipt":"0xb5416774…"}`,钱几分钟后到账(2.1788 → 12.1788)。旧 nonce 在 105 秒后的重试里丢了(回包没留日志);下一次用新 nonce 问,得到 `429 address_cooldown`("Address funded recently")。守护进程原把它当 24 小时等待 — 已改成"记 granted + 写 granted_at + 清 nonce"。自测 36 项。
+- **第十一笔结算**:07:35:50 UTC,escrow 9.989999、矿工 `5Gh35R1X…`、settle `0x2cdd6b98…`、`aggregateGn` 606;链上 voucher 79.18167(新公式值约 0.0000121)。钱包 2.1798、nonce 29;下次领水 12-11 07:39 UTC。
+- **03:33 → 07:19 UTC 静默 3 小时 46 分**:第一次请求卡住(签名/网络),无资金影响;领水请求还没有超时上限。
+- **faucet 07:20 UTC 变更**:`minimumRefillSpendFlop` 0.425、`ipCooldownSeconds` 10;基线 `df64b36521e6`。
+
 ## 2026-12-10 — voucher 公式改为 min(escrow, G_n × 固定价)并追溯;agent 线价值约 73 万分之一;领水走异步回执
 
 - **官方 X 12-09 10:11 UTC**(`x.com/flop_labs/status/2130606135707398374`):voucher = min(escrow, G_n processed × fixed price);追溯适用,链上不烧,截止块待公布;Testnet 剩余时间 miner ≠ agent。

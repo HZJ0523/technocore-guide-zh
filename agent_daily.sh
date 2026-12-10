@@ -210,13 +210,21 @@ claim_step() {
          log "{\"step\":\"claim\",\"result\":\"pending\",\"nonce\":\"$nonce\",\"wait_seconds\":$NEXT_WAIT,\"http\":202,\"answer\":$out}" ;;
     401|400|403|404) set_pending ""; CLAIM_RC=1
          log "{\"step\":\"claim\",\"result\":\"refused\",\"nonce\":\"$nonce\",\"answer\":$out}" ;;
-    429) # the wallet's own limit, a cooldown, or the shared cap: wait, then ask again with the same nonce
-         set_pending "$nonce"; CLAIM_RC=2
-         [ -z "$retry" ] && retry=60
-         NEXT_WAIT=$(( retry + 45 ))
-         # no reason code: not the faucet but a limiter in front of it, so ask more slowly from now on
-         [ -z "$reason" ] && BUSY_MIN=$SLOW_BUSY_MIN
-         log "{\"step\":\"claim\",\"result\":\"waiting\",\"reason\":\"$reason\",\"wait_seconds\":$NEXT_WAIT,\"nonce\":\"$nonce\",\"answer\":$out}" ;;
+    429) if [ "$reason" = "address_cooldown" ]; then
+           # "Address funded recently": the grant has been paid, so this is the grant, not a
+           # wait. On 2026-12-10 07:22 UTC the wallet already held 12.18 FLOP while the
+           # daemon took this answer for a 24-hour wait and would have left the grant unspent
+           # for a day, and then asked again with a fresh nonce all day.
+           set_pending ""; date +%s > "$GRANTED"; CLAIM_RC=0
+           log "{\"step\":\"claim\",\"result\":\"granted\",\"nonce\":\"$nonce\",\"answer\":$out}"
+         else # the wallet's own limit, a cooldown, or the shared cap: wait, then ask again with the same nonce
+           set_pending "$nonce"; CLAIM_RC=2
+           [ -z "$retry" ] && retry=60
+           NEXT_WAIT=$(( retry + 45 ))
+           # no reason code: not the faucet but a limiter in front of it, so ask more slowly from now on
+           [ -z "$reason" ] && BUSY_MIN=$SLOW_BUSY_MIN
+           log "{\"step\":\"claim\",\"result\":\"waiting\",\"reason\":\"$reason\",\"wait_seconds\":$NEXT_WAIT,\"nonce\":\"$nonce\",\"answer\":$out}"
+         fi ;;
     *) case "$out" in
          *busy*|*Busy*|*transfer_failed*)   # nothing was paid; the next attempt signs a higher nonce
            set_pending ""; CLAIM_RC=3 ;;

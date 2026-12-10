@@ -71,6 +71,11 @@ check "claim_step grants on a paid answer" "$CLAIM_RC $(pending_nonce)$([ -f "$G
 claim_once() { echo '{"http":503,"reason":"faucet_busy","error":"The claim queue is full"}'; }
 set_pending 1796787166453; claim_step
 check "claim_step forgets a busy nonce" "$CLAIM_RC $(pending_nonce)" "3 "
+# address_cooldown is the grant arriving, not a wait: the 2026-12-10 07:22 UTC answer, which
+# the daemon first took for a 24-hour wait while the wallet already held the grant
+rm -f "$GRANTED"; claim_once() { echo '{"http":429,"success":false,"reason":"address_cooldown","action":"retry_later","retryAfterSeconds":86251}'; }
+set_pending 1796887321236; claim_step
+check "claim_step reads address_cooldown as the grant" "$CLAIM_RC $(pending_nonce)$([ -f "$GRANTED" ] && echo granted)" "0 granted"
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"
