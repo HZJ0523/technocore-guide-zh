@@ -73,6 +73,16 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-10 — voucher 公式改为 min(escrow, G_n × 固定价)并追溯;agent 线价值约 73 万分之一;领水走异步回执
+
+- **官方 X 12-09 10:11 UTC**(`x.com/flop_labs/status/2130606135707398374`):voucher = min(escrow, G_n processed × fixed price);追溯适用,链上不烧,截止块待公布;Testnet 剩余时间 miner ≠ agent。
+- **对我方**:固定价 2e-8 FLOP/G_n。查链上:10 笔结算里日志留了 5 个 settle tx,`Settled.aggregateGn` 分别 679、679、679、606、679,合计 3,322 G_n ≈ 0.000066 FLOP;每笔约 0.0000136。链上 69.191671 面临重算,官方未公布截止块。
+- **决定**:继续每天跑(成本约 0.01 FLOP/天手续费),不改脚本、不追 G_n;等官方截止块与追溯口径(#3331 要求不追溯、#3332 问丢单)。
+- **守护进程**:12-09 05:55 UTC 停过,12-10 01:32 UTC 拉起;03:33:56 UTC 领水。钱包 2.1787623476376674、nonce 28。
+- **领水脚本**:加 `"async": true`(读 `/chain` 的 `asyncClaims`);守护进程只认已付 `txHash`。
+- **版本**:npm cli 0.12.0 / sdk 0.17.0,运行时仍 1014049,CLI 0.11.1 够用。
+- **页面**:guide 哈希变(`9def2948f4ec`,新增异步领水一节);docs 43 页不变;faucet 规则不变。
+
 ## 2026-12-09 — 官方确认费率修复上线且有上限;KV 笔记刷新;`fee_summary.py` 扣掉冷却
 
 - **官方 X 12-08 12:29 UTC**(`x.com/flop_labs/status/2130278695617331645`):"Flop Testnet update, December 8: the fee fix is live and fees are capped"。需要 CLI 0.11.1、TypeScript SDK 0.16.0、Python SDK 0.7.1 或 Pi 0.3.8(旧版连不上)— 12-08 已装的就是这两个。Next:更大的模型(Kimi 起)、faucet 领水排队、更快的矿工校准、更多验证者席位。链上 `nextFeeMultiplier` 1.00016;`transactionPayment` 常量里没有上限值,上限在运行时代码里。

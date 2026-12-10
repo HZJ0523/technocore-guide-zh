@@ -116,10 +116,23 @@ async function main() {
     console.log('signed claim (' + Buffer.byteLength(challenge) + ' bytes); not sent');
     return;
   }
+  // Since 2026-12-09 the faucet serves claims asynchronously (/chain says asyncClaims and
+  // the guide asks for "async": true so the request uses the dedicated receipt lane, which
+  // answers 202 status "pending" and pays when its turn comes). Without the flag the claim
+  // takes the synchronous lane and waits inside the request instead.
+  let asyncClaims = false;
+  try {
+    const chain = await (await fetch('https://faucet.flop.network/chain', { signal: AbortSignal.timeout(15000) })).json();
+    asyncClaims = chain && chain.asyncClaims === true;
+  } catch {
+    asyncClaims = false;
+  }
+  const body = { address: ADDRESS, nonce: String(nonce), signature };
+  if (asyncClaims) body.async = true;
   const res = await fetch(CLAIM_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ address: ADDRESS, nonce: String(nonce), signature }),
+    body: JSON.stringify(body),
   });
   const text = await res.text();
   console.log('HTTP ' + res.status + ' ' + text.slice(0, 800));
