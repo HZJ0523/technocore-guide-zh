@@ -56,6 +56,15 @@ SHARED_SUFFIXES = {
 # network end in a timeout, so the last pass only asks for a miner that settles most of
 # the sessions it is offered, acknowledges them and is not far behind.
 PASSES = ((0.95, 0.85, 20, 10), (0.90, 0.75, 10, 40), (0.80, 0.50, 20, 150))
+# Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8): a session on a bigger model earns
+# more for the same tokens, so among miners of equal success rate the denser model comes
+# first. G_n per token by model slug (2026-12-10; the index reports these slugs).
+MODEL_GN = {
+    "qwen/qwen3-32b-fp8": 66, "qwen/qwen3.8-27b": 54,
+    "qwen/qwen3-14b": 28, "qwen/qwen2.5-14b-instruct": 28,
+    "qwen/qwen3-8b": 16, "qwen/qwen2.5-7b-instruct": 14, "qwen/qwen2.5-coder-7b-instruct": 14,
+    "qwen/qwen3-4b": 8, "qwen/qwen3-1.7b": 3.4,
+}
 
 
 def get(url: str, timeout: int) -> dict[str, Any]:
@@ -133,9 +142,15 @@ def pick(escrow: float, skip: set[str]) -> None:
         ]
         if len(picked) >= 6:
             break
+    def model_gn(item: tuple) -> float:
+        m, _, _, term = item
+        slug = (term or {}).get("model") or m.get("latestModel") or ""
+        return MODEL_GN.get(slug, 16.0)
+
     picked.sort(
         key=lambda x: (
             -round(num(x[0].get("successRate24h")), 2),
+            -model_gn(x),
             integer(x[0].get("waiting")),
             -integer(x[0].get("settled24h")),
         )

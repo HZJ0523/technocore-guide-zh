@@ -25,7 +25,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
     [string]$MaxFlop,
-    [int]$MaxTokens = 32,
+    [int]$MaxTokens = 2048,
     [ValidateSet('force', 'offer')][string]$Via = 'force'
 )
 
@@ -38,7 +38,13 @@ $env:FLOP_PW = [Text.Encoding]::UTF8.GetString($b)
 try {
     if ($Via -eq 'offer') { $path = @('--via', 'offer', '--indexer', 'https://mailbox.testnet.flop.network') }
     else { $path = @('--via', 'force', '--max-duration', '1200') }
-    node E:\flop\cli\node_modules\@flop-labs\cli\dist\cli.js --network testnet --rpc-timeout 60000 --keystore E:\flop\agent-keystore.json --password-env FLOP_PW --json session run @path --miner $Miner --endpoint $Endpoint --model $Model --max-flop $MaxFlop --max-tokens $MaxTokens --prompt "Reply with exactly: OK"
+    # Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8 FLOP), so the session's value
+    # is the compute it buys, not the escrow. A long prompt exercises the prefill path and
+    # raises G_n (the Windows command line caps an argument near 32k characters, so the
+    # file holds about 26k). The miner is paid 85 percent of the escrow either way.
+    $prompt = "Reply with exactly: OK"
+    if (Test-Path E:\flop\long_prompt.txt) { $prompt = [IO.File]::ReadAllText('E:\flop\long_prompt.txt') }
+    node E:\flop\cli\node_modules\@flop-labs\cli\dist\cli.js --network testnet --rpc-timeout 60000 --keystore E:\flop\agent-keystore.json --password-env FLOP_PW --json session run @path --miner $Miner --endpoint $Endpoint --model $Model --max-flop $MaxFlop --max-tokens $MaxTokens --prompt $prompt
     exit $LASTEXITCODE
 }
 finally {

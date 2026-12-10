@@ -47,6 +47,13 @@ STATE="$ROOT/agent_state.json"
 LOCK="$ROOT/agent_daily.lock"
 GRANTED="$ROOT/agent_granted_at"
 MAX_ESCROW=9.99
+# Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8 FLOP): the escrow is only a cap, and
+# what earns is the compute a session buys. Several small sessions therefore earn more than
+# one large one, because every session's G_n adds up. 1.3 FLOP is the smallest published
+# minimum escrow with candidates on 2026-12-10 (two flopmesh machines at 1.28), so one
+# grant opens about nine of them; when no miner takes that size the planner falls back to
+# MAX_ESCROW instead of waiting.
+PREFERRED_ESCROW=1.3
 # The smallest session worth opening. 3.5 FLOP was the lowest escrow miners took until
 # 2026-12-03. That day three miners of one operator (m2/m8/m9.138-201-203-184.sslip.io)
 # refused 6.5-FLOP opens with 503 busy "try again in a few minutes, or open with 9 FLOP
@@ -89,7 +96,7 @@ RESERVE=0.60
 # 2026-12-04 07:47 UTC). After a failed open the rest still pays 1.25 recoveries.
 FEE_SAFETY=1.25
 GATE_LAG=60
-MAX_SESSIONS=3
+MAX_SESSIONS=10
 MAX_TRIES=240
 BUSY_MIN=28                 # seconds before the next claim after faucet_busy, plus 0 to 6
 SLOW_BUSY_MIN=55            # the same after a limiter in front of the faucet refused us
@@ -327,8 +334,13 @@ plan_session() {
   FEES="\"free\":$free,\"open_fee\":$(field openFee "$s"),\"recover_fee\":$(field recoverFee "$s")"
   spendable "$free" || return 1
   room=$(fee_room "$free" "$(field openFee "$s")" "$(field recoverFee "$s")") || return 4
-  ESCROW=$(python -I -c "import sys; print(round(min(float(sys.argv[1]), $MAX_ESCROW) - 0.000001, 6))" "$room")
-  CANDIDATES=$(pick_miners "$ESCROW"); [ -n "$CANDIDATES" ] || return 3
+  ESCROW=$(python -I -c "import sys; print(round(min(float(sys.argv[1]), $PREFERRED_ESCROW) - 0.000001, 6))" "$room")
+  CANDIDATES=$(pick_miners "$ESCROW")
+  if [ -z "$CANDIDATES" ] && python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) > $PREFERRED_ESCROW else 1)" "$room"; then
+    ESCROW=$(python -I -c "import sys; print(round(min(float(sys.argv[1]), $MAX_ESCROW) - 0.000001, 6))" "$room")
+    CANDIDATES=$(pick_miners "$ESCROW")
+  fi
+  [ -n "$CANDIDATES" ] || return 3
   return 0
 }
 # do_spend: 0 all spent that can be, 1 stopped (no miner, RPC down, or a channel may be

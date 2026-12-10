@@ -73,6 +73,14 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-10(三续)— 按新公式加量:长提示词(2.5 万汉字)、小会话 ×9、优先大模型
+
+- **杠杆**:voucher = min(escrow, G_n × 2e-8)。每笔会话的 G_n ≈ token 数 × 模型 G_n/token;多笔相加。
+- **改动**:`long_prompt.txt`(25,462 汉字 ≈ 2.5 万 token),`--max-tokens` 2048;`PREFERRED_ESCROW=1.3`(flopmesh 两台 min 1.28),无候选回落 9.99;`MAX_SESSIONS=10`;`pick_miners.py` 同成交率下优先大模型(32B=66、14B=28、8B=16 G_n/token)。
+- **预计**:每笔 ≈73 万 G_n → 0.0146 FLOP;9 笔 ≈ 0.13/天。**用 `Settled.aggregateGn` 验证**。
+- **待做**:SDK 多回合客户端(每通道多回合才能突破 32k 上下文);租卡挖矿测算(区块奖励仍 0)。
+- **坑**:`MAX_ESCROW=1.0` 时 `pick_miners` 零候选(大多数矿工最低 escrow ≥2.8,只有两台 1.28)。
+
 ## 2026-12-10(再续)— 异步领水实测;`address_cooldown` 当等待是错的,已修;第十一笔结算
 
 - **异步领水**:07:19:36 UTC 回 `202 {"status":"pending","receipt":"0xb5416774…"}`,钱几分钟后到账(2.1788 → 12.1788)。旧 nonce 在 105 秒后的重试里丢了(回包没留日志);下一次用新 nonce 问,得到 `429 address_cooldown`("Address funded recently")。守护进程原把它当 24 小时等待 — 已改成"记 granted + 写 granted_at + 清 nonce"。自测 36 项。
