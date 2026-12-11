@@ -119,6 +119,12 @@ def pick(escrow: float, skip: set[str]) -> None:
         term = terms.get(m["address"])
         if term and not (term.get("ready") and not term.get("gasPaused")):
             continue
+        # A miner that publishes offers only refuses a force-open: the channel opens on chain
+        # and then waits out its lifetime (2026-12-11: m27 refused a 1.3 force open for about
+        # 40 minutes). Such a miner is taken through its signed offer instead. One whose
+        # capacity does not fit the escrow is full either way.
+        if term and term.get("capacity_fits") is False:
+            continue
         published = (term or {}).get("minEscrowFlop")
         minimum = UNPUBLISHED_MINIMUM if published in (None, "") else num(published)
         if minimum > escrow:
@@ -166,7 +172,8 @@ def pick(escrow: float, skip: set[str]) -> None:
     for m, endpoint, minimum, term in spread:
         model = (term or {}).get("modelHash") or m.get("latestModel") or ""
         host = urllib.parse.urlparse(endpoint).hostname or endpoint
-        print("|".join([host, "%.2f" % minimum, m["address"], endpoint, model, "force"]))
+        via = "offer" if (term or {}).get("offerOnly") else "force"
+        print("|".join([host, "%.2f" % minimum, m["address"], endpoint, model, via]))
 
 
 main()

@@ -251,7 +251,18 @@ do_claim() {
          [ "$NEXT_WAIT" -le 900 ] && sleep_until $(( $(date +%s) + NEXT_WAIT )) || return 2 ;;
       3) tries=$(( tries + 1 ))
          [ "$tries" -ge "$MAX_TRIES" ] && { log "{\"step\":\"claim\",\"result\":\"gave_up_for_now\",\"tries\":$tries}"; return 3; }
-         [ $(( tries % 10 )) -eq 0 ] && log "{\"step\":\"claim\",\"result\":\"still_trying\",\"tries\":$tries}"
+         if [ $(( tries % 10 )) -eq 0 ]; then
+           log "{\"step\":\"claim\",\"result\":\"still_trying\",\"tries\":$tries}"
+           # A grant can arrive (asynchronously) while the queue still answers busy. On
+           # 2026-12-11 07:50 UTC 19 FLOP landed and the daemon kept asking a busy queue
+           # instead of spending them; a spendable balance means the claim did land.
+           local free; free=$(field free "$(state)")
+           if [ -n "$free" ] && spendable "$free"; then
+             set_pending ""; date +%s > "$GRANTED"
+             log "{\"step\":\"claim\",\"result\":\"granted\",\"via\":\"balance\",\"free\":$free}"
+             return 0
+           fi
+         fi
          sleep $(( BUSY_MIN + RANDOM % 7 )) ;;
     esac
   done
