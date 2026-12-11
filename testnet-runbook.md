@@ -73,6 +73,13 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-11(续)— 全盘复查:官方"只认 faucet 领来花掉的 FLOP";D-0559;G_n 集中度腰斩
+
+- **官方 X 12-10**:voucher 只认 faucet 领来的钱花在推理上(我方全 faucet 资金,不受影响);Next 有"Faucet top-ups grow with spend"(利好,盯);验证者入驻暂停。
+- **黄皮书 D-0559**:模型分片(ModelWeightSegments),与 agent 线无关。
+- **社区**:integrity 未上架端点 G_n 占比 86.45% → 53.44%;agent voucher 1,455 万 / 962,179 户;offer 信箱 31,748。
+- **清单 14 项不变**;看 07:39 第一次加量运行的结果再决定 SDK 多回合。
+
 ## 2026-12-11 — faucet 新字段 `refillSpendMultiplier: 2`;排队 276;等 07:39 检验加量
 
 - **faucet**:新增 `refillSpendMultiplier: 2`(guide 未写含义),`minimumRefillSpendFlop` 0.425 不变;#3458 的官方报错文字确认门槛 = 0.50 FLOP 会话扣 15% 后的 0.425,我方 1.3 的会话够。排队 276 / 2,800、`pendingGrants` 390。
