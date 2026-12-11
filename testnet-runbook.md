@@ -73,6 +73,12 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-11 — faucet 新字段 `refillSpendMultiplier: 2`;排队 276;等 07:39 检验加量
+
+- **faucet**:新增 `refillSpendMultiplier: 2`(guide 未写含义),`minimumRefillSpendFlop` 0.425 不变;#3458 的官方报错文字确认门槛 = 0.50 FLOP 会话扣 15% 后的 0.425,我方 1.3 的会话够。排队 276 / 2,800、`pendingGrants` 390。
+- **守护进程**:12-10 07:57 停过(会话退出),12-11 01:01 拉起;冷却 07:39 结束,无损失。钱包 2.1798、voucher 79.18167。
+- **今天**:07:39 领水后按长提示词 + 1.3 FLOP × 约 9 笔跑,用 `Settled.aggregateGn` 验证。GitHub 新 issue 里 #3432 提了 min(faucet-funded spend, G_n × 参考价)的公式,若采纳对我方无影响。
+
 ## 2026-12-10(三续)— 按新公式加量:长提示词(2.5 万汉字)、小会话 ×9、优先大模型
 
 - **杠杆**:voucher = min(escrow, G_n × 2e-8)。每笔会话的 G_n ≈ token 数 × 模型 G_n/token;多笔相加。
