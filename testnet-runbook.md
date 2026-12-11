@@ -73,6 +73,12 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-11(再续)— faucet 每钱包 24 小时上限 10 → 1000;哨兵指纹只算规则;基线空值 bug
+
+- **03:13 UTC**:`rolling24HourCapFlop` 10 → **1000**,`pendingGrants` 390 → 0;每笔 10、冷却 86400 s、门槛 0.425、`refillSpendMultiplier 2` 不变。07:39 领水并结算后实测第二次领水是否放行(新 nonce),决定要不要把守护进程改成"领→花→再领"。
+- **指纹**:去掉 `queue.waiting` / `queue.accepting` / `chatStarter.available`(几分钟内翻转),只留规则字段;`fcfg` 基线 `5f82c6913f19`。
+- **bug**:`FLOP_UPDATE=1` 在连续读取失败时把 `page-hashes.txt` 写空(14 行里 9 行空)。已加"空值保留旧行",重建后 14 行全有值。
+
 ## 2026-12-11(续)— 全盘复查:官方"只认 faucet 领来花掉的 FLOP";D-0559;G_n 集中度腰斩
 
 - **官方 X 12-10**:voucher 只认 faucet 领来的钱花在推理上(我方全 faucet 资金,不受影响);Next 有"Faucet top-ups grow with spend"(利好,盯);验证者入驻暂停。

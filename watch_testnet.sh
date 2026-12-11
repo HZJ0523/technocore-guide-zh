@@ -35,9 +35,12 @@ f=d.get('faucet',{})
 # with every grant; only its limits belong in a rule fingerprint.
 agent={k:v for k,v in (f.get('agent') or {}).items() if k!='pools'}
 agent['poolLimits']={k:v.get('limitFlop') for k,v in ((f.get('agent') or {}).get('pools') or {}).items()}
-# agent.queue (since 2026-12-09) carries how many claims are waiting, which changes all day;
-# its capacity and whether it accepts are the rule.
-if isinstance(agent.get('queue'),dict): agent['queue']={k:v for k,v in agent['queue'].items() if k!='waiting'}
+# Only the rules belong in the fingerprint. Service state flaps with load (2026-12-11: the
+# hash took three values within minutes): queue.waiting and queue.accepting, the chat
+# starter's availability, and the faucet's own status move on their own. Volume is not
+# reported by this watcher.
+if isinstance(agent.get('queue'),dict): agent['queue']={'capacity': agent['queue'].get('capacity')}
+if isinstance(agent.get('chatStarter'),dict): agent['chatStarter']={'sitekey': agent['chatStarter'].get('sitekey')}
 cfg={k:f.get(k) for k in ('anonymous','linked','perClient')}; cfg['agent']=agent
 cfg['dailyCapLimit']=(f.get('dailyCap') or {}).get('limitFlop')
 print(hashlib.sha256(json.dumps(cfg,sort_keys=True).encode()).hexdigest()[:12])" 2>/dev/null; }
@@ -69,7 +72,14 @@ CHANGED $n ${old:-none} -> ${base[$n]}"
   if [ -n "$out" ]; then echo "${out#
 }"; else echo "unchanged ($(date -u +%H:%M) UTC)"; fi
   if [ -n "${FLOP_UPDATE:-}" ]; then
-    : > "$list"; for n in $(echo "$srcs" | tr ' ' '\n' | cut -d'|' -f1) fcfg; do echo "$n ${base[$n]:-}" >> "$list"; done
+    # A read that failed must never erase the stored hash (2026-12-11: every line was
+    # rewritten empty after a few failed reads); an empty value keeps the old one.
+    tmp="$list.new"; : > "$tmp"
+    for n in $(echo "$srcs" | tr ' ' '\n' | cut -d'|' -f1) fcfg; do
+      v="${base[$n]:-}"; [ -z "$v" ] && v=$(awk -v k="$n" '$1==k{print $2}' "$list")
+      echo "$n ${v:-}" >> "$tmp"
+    done
+    mv "$tmp" "$list"
   fi
   exit 0
 fi
