@@ -25,7 +25,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
     [string]$MaxFlop,
-    [int]$MaxTokens = 2048,
+    [int]$MaxTokens = 4096,
     [ValidateSet('force', 'offer')][string]$Via = 'force'
 )
 
