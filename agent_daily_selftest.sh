@@ -77,14 +77,15 @@ rm -f "$GRANTED"; claim_once() { echo '{"http":429,"success":false,"reason":"add
 set_pending 1796887321236; claim_step
 check "claim_step reads address_cooldown as the grant" "$CLAIM_RC $(pending_nonce)$([ -f "$GRANTED" ] && echo granted)" "0 granted"
 # plan_session on faked readings (2026-12-12): the official SDK opens nothing above 50x from
-# runtime 1014049 and the CLI has no override, so such a reading waits like a fee that leaves
-# no room, while 49.5x plans the preferred size and a reading without a multiplier is no read
+# runtime 1014049 and the CLI has no override, and the daemon stops lower still because a
+# refused open costs its fee, so such a reading waits like a fee that leaves no room, while
+# 4.5x plans the preferred size and a reading without a multiplier is no read
 state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":51.37275145631084}'; }
 pick_miners() { echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer"; }
 plan_session >/dev/null
 check "plan_session waits above the SDK fee ceiling" "$? $ESCROW" "4 "
 check "plan_session names the ceiling in its line" "$(tail -n 1 "$LOG" | python -I -c "import json,sys; print(json.load(sys.stdin)['result'])")" "multiplier_high"
-state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":49.5}'; }
+state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.0458,"recoverFee":0.0682,"mult":4.5}'; }
 plan_session >/dev/null
 check "plan_session plans a session under the fee ceiling" "$? $ESCROW" "0 1.299999"
 state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682}'; }
@@ -105,6 +106,19 @@ rm -f "$CHANNELS"
 unresolved_channels; check "unresolved_channels passes without a list" "$?" "0"
 check "live_channels reads an open channel" "$(printf '%s\n' 'head 1' 'channel 0xaaaa {"state":{"open":null},"escrow":"1"}' | live_channels | tr '\n' ' ')" "0xaaaa 1 "
 check "live_channels reads a closed and a missing channel" "$(printf '%s\n' 'channel 0xaaaa {"state":{"closed":null}}' 'channel 0xbbbb not on chain' | live_channels | tr '\n' ' ')" " 2 "
+# fit_candidates on a faked capacity read (2026-12-12): a miner with the larger channel rate
+# comes first, a full miner is dropped, NONE means the read answered and nobody has room, and
+# no line at all means the RPC did not answer
+cands='m23.flopmesh.com|1.18|5HHA|https://m23.flopmesh.com|0x4f8f|offer
+m57.flopmesh.com|0.98|5HHB|https://m57.flopmesh.com|0x4f8f|offer'
+capread='{"miner":"5HHA","fits":true,"rate":"4657"}
+{"miner":"5HHB","fits":true,"rate":"20605"}'
+check "fit_candidates puts the larger channel rate first" "$(fit_candidates "$cands" "$capread" | cut -d'|' -f1 | tr '\n' ' ')" "m57.flopmesh.com m23.flopmesh.com "
+check "fit_candidates drops a full miner" "$(fit_candidates "$cands" '{"miner":"5HHA","fits":true,"rate":"4657"}
+{"miner":"5HHB","fits":false,"reason":"fully_reserved"}')" "m23.flopmesh.com|1.18|5HHA|https://m23.flopmesh.com|0x4f8f|offer"
+check "fit_candidates says NONE when every miner is full" "$(fit_candidates "$cands" '{"miner":"5HHA","fits":false,"reason":"fully_reserved"}')" "NONE"
+fit_candidates "$cands" '' > /dev/null 2>&1; check "fit_candidates exits 3 when the read did not answer" "$?" "3"
+check "fit_candidates output carries no carriage return" "$(fit_candidates "$cands" "$capread" | od -An -c | grep -c '\\r')" "0"
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"

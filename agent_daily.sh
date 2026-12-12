@@ -83,14 +83,16 @@ MIN_ESCROW=3.5
 # them 2026-12-05 23:05 to 23:26 UTC (fees 2.65 to 3.18, room 8.19 to 8.85) and
 # 2026-12-06 01:30 UTC (fees 3.69, room 7.55).
 MAX_FEES=2.6
-# The chain's fee multiplier the official SDK still opens a session under. From runtime
-# 1014049 the SDK refuses above 50x ("direct session open refused: chain fee multiplier
-# 51.37x exceeds ceiling 50x") and the runtime caps the multiplier at 100x; the CLI passes
-# no override. A higher reading therefore opens nothing, whatever the fees leave in the
-# balance, and is treated like a fee that leaves no room: looked at again in ten minutes.
-# On 2026-12-12 12:33 UTC the multiplier moved between 48 and 51x and the daemon spent its
-# tries on refusals that never reached the chain.
-MAX_MULTIPLIER=50
+# The chain's fee multiplier the daemon opens a session under. The official SDK refuses above
+# 50x from runtime 1014049 ("direct session open refused: chain fee multiplier 51.37x exceeds
+# ceiling 50x"; the runtime caps the multiplier at 100x) and the CLI passes no override, so 50
+# is the most any client will do. The daemon stops at 5: an open costs about 0.0113 FLOP per
+# unit of the multiplier (0.5645 at 50x through an offer on 2026-12-12), an open the chain
+# refuses has already cost that, and a settled one-shot session earns about 0.015 FLOP of
+# voucher under the formula of 2026-12-09. On 2026-12-12 between 20:06 and 21:52 UTC four
+# opens were refused (three times MinerCapacityFullyReserved, once OfferNonceUsed) for 1.91
+# FLOP in fees, and not one session settled. At 5 a refused open costs about 0.06.
+MAX_MULTIPLIER=5
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -289,6 +291,39 @@ do_claim() {
 # SKIP: miners whose channel had to be recovered in this run; they are not tried again
 SKIP=""
 pick_miners() { python -I "$ROOT/pick_miners.py" "$1" "$SKIP" 2>/dev/null; }
+# fit_candidates <candidates> <lines of miner_capacity.js>: the candidates whose miner has
+# room for one more channel, those with the larger channel rate first. Every open reserves
+# capacity on the miner and one the chain refuses (MinerCapacityFullyReserved) has already
+# cost its full fee: on 2026-12-12 the daemon paid 1.51 FLOP for three, each to a miner whose
+# reservations filled its capacity. The channel rate is also what the chain credits work
+# against (G_n <= rate x blocks since the open), and the miners at about 4,500 timed out on
+# 33 to 48 percent of their sessions that day against 22 to 28 for those at 15,000 and more.
+# Prints NONE when the read answered and no miner has room, and exits 3 when the read gave
+# no line for any miner (the RPC did not answer); with_capacity then keeps the list as it is.
+fit_candidates() { python -I -X utf8 -c "import json,sys
+fits=set(); rates={}; answered=False
+for line in sys.argv[2].splitlines():
+    try: d=json.loads(line)
+    except Exception: continue
+    if not isinstance(d,dict) or 'fits' not in d: continue
+    answered=True
+    if d['fits'] is True:
+        fits.add(d.get('miner'))
+        try: rates[d.get('miner')]=int(d.get('rate'))
+        except Exception: pass
+if not answered: raise SystemExit(3)
+rows=[r for r in sys.argv[1].splitlines() if len(r.split('|'))>2 and r.split('|')[2] in fits]
+rows.sort(key=lambda r: rates.get(r.split('|')[2],0) < 15000)
+# bytes, not print: a Windows text stream would end each line with a carriage return
+sys.stdout.buffer.write((('\n'.join(rows)) if rows else 'NONE').encode()+b'\n')" "$1" "$2"; }
+# with_capacity <candidates>: fit_candidates on what the chain holds at the finalized head
+with_capacity() {
+  local read kept
+  read=$(node "$ROOT/miner_capacity.js" $(echo "$1" | cut -d'|' -f3) 2>/dev/null | tr -d '\r') || { echo "$1"; return 0; }
+  kept=$(fit_candidates "$1" "$read") || { echo "$1"; return 0; }
+  [ "$kept" != NONE ] || kept=
+  echo "$kept"
+}
 # live_channels <output of channel_lookup.js with ids>: prints the ids of the channels that
 # are still open, then the number of channels the output describes
 live_channels() { python -I -c "import json,sys
@@ -355,6 +390,9 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
       return 0
     fi
     log "{\"step\":\"spend\",\"result\":\"failed\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"try\":$tries,\"answer\":$out}"
+    # The chain refused the open because the miner had no room, and the fee is gone: the
+    # miner is not asked again in this run.
+    case "$out" in *MinerCapacityFullyReserved*) SKIP="$SKIP $miner" ;; esac
     if [ -n "$(field channel "$out")" ]; then
       outcome=$(field diagnostics.recovery.outcome "$out")
       if [ "$outcome" = confirmed ]; then return 3; fi
@@ -387,8 +425,8 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
 # session.
 # Returns 0 ready, 1 nothing left to spend, 2 RPC down, 3 no miner for this escrow,
 # 4 the fees leave no room for a session or the multiplier is above MAX_MULTIPLIER (a
-# fee_high or a multiplier_high line is written). FREE and FEES hold the balance and the
-# fees read.
+# fee_high or a multiplier_high line is written), 5 every candidate's capacity is full
+# (a miners_full line is written). FREE and FEES hold the balance and the fees read.
 plan_session() {
   local s free room mult
   ESCROW= CANDIDATES= FREE= FEES=
@@ -412,6 +450,8 @@ plan_session() {
     CANDIDATES=$(pick_miners "$ESCROW")
   fi
   [ -n "$CANDIDATES" ] || return 3
+  CANDIDATES=$(with_capacity "$CANDIDATES")
+  [ -n "$CANDIDATES" ] || { log "{\"step\":\"spend\",\"result\":\"miners_full\",\"escrow\":\"$ESCROW\"}"; return 5; }
   return 0
 }
 # do_spend: 0 all spent that can be, 1 stopped (no miner, or a channel may be open and
@@ -427,6 +467,9 @@ do_spend() {
       # a 19.8-FLOP balance waited half an hour for each missed read.
       2) log "{\"step\":\"spend\",\"result\":\"rpc_down\"}"; return 2 ;;
       3) log "{\"step\":\"spend\",\"result\":\"no_miner\",\"escrow\":\"$ESCROW\"}"; return 1 ;;
+      # every miner picked is full (miners_full was written by plan_session): others may
+      # have room later, so the list is read again in thirty minutes
+      5) return 1 ;;
       # looked at again in ten minutes: the fee multiplier moves within minutes. The line
       # (fee_high or multiplier_high) was written by plan_session.
       4) return 4 ;;

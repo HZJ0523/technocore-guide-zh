@@ -16,6 +16,9 @@
 #   -AgentArgs        extra command-line arguments for the agent, for example
 #                     '--disallowedTools Task,Bash,Edit,Write' to send fewer tool
 #                     definitions and so a smaller request
+#   -AgentName        the launcher's state directory (default t3). Its 3 FLOP limit is for
+#                     its whole life, opens included once they are refunded, so a new
+#                     session takes a new name.
 # Stop the agent daemon first: both use the same wallet.
 # Output: the agent's answer in WSL under /root/work/t3-<UTC stamp>.out, the launcher's
 # log next to it in .err.
@@ -26,6 +29,7 @@ param(
     [string]$Model = 'qwen/qwen3-14b',
     [int]$MaxTokens = 8192,
     [string]$AgentArgs = '',
+    [ValidatePattern('^[A-Za-z0-9_-]{1,32}$')][string]$AgentName = 't3',
     [switch]$Recover
 )
 
@@ -41,7 +45,8 @@ $env:FLOP_PW = [Text.Encoding]::UTF8.GetString($b)
 $keptWslenv = $env:WSLENV
 $env:FLOP_MAX_TOKENS = "$MaxTokens"
 $env:FLOP_AGENT_ARGS = $AgentArgs
-$env:WSLENV = ((@($keptWslenv -split ':' | Where-Object { $_ }) + 'FLOP_PW', 'FLOP_MAX_TOKENS', 'FLOP_AGENT_ARGS') | Select-Object -Unique) -join ':'
+$env:FLOP_AGENT_NAME = $AgentName
+$env:WSLENV = ((@($keptWslenv -split ':' | Where-Object { $_ }) + 'FLOP_PW', 'FLOP_MAX_TOKENS', 'FLOP_AGENT_ARGS', 'FLOP_AGENT_NAME') | Select-Object -Unique) -join ':'
 try {
     $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
     if ($Recover) {
@@ -57,5 +62,6 @@ finally {
     Remove-Item Env:\FLOP_PW -ErrorAction SilentlyContinue
     Remove-Item Env:\FLOP_MAX_TOKENS -ErrorAction SilentlyContinue
     Remove-Item Env:\FLOP_AGENT_ARGS -ErrorAction SilentlyContinue
+    Remove-Item Env:\FLOP_AGENT_NAME -ErrorAction SilentlyContinue
     $env:WSLENV = $keptWslenv
 }
