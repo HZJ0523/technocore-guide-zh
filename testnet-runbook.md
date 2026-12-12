@@ -86,6 +86,12 @@
 - **乘数**:12-11 约 1 倍 → 12-12 12:17–12:46 UTC 48.5 → 52.96 倍。CLI 0.11.1 的拒绝原文:`direct session open refused: chain fee multiplier 51.372751456310840829x exceeds ceiling 50x`(`channel: null`,不花钱)。CLI 0.12.1 的 CHANGELOG 里 `session run` 没变、没有覆盖参数,不升。
 - **公共 RPC**:flopmesh 12-11 08:50–09:48 UTC `CONGESTED`,12-12 `HEALTHY`;完整读取时好时坏(守护进程两轮 `rpc_down`),只读 header 的探针 5–7 秒。
 - **没完成的**:长提示词会话的 `aggregateGn` 验证(还没有一笔成功的)、第二次领水实测(要先把钱包里的花掉)— 都卡在乘数 > 50。
+- **T3 第一次实测(18:25–18:50 UTC;矿工 m52 `5FRi2U7S…`,escrow 1.28,走 offer;开通道 tx `0x9d9edeea…4f3cf`,手续费 0.564455;通道 `0x4f28027db1f54c0f048e8ca1f3d123cfa8a3e08a3986a93e11ea289891ef3ba8`)**:链上 `ChannelOpened` → `CalibrationSnapshotted`(`capGflopsPerSec` **4,507**,`assuranceTier` Soft)→ `OfferAccepted`(到期块 1,323,551)→ 三条 `SessionEvidenceRegistered`。launcher 的日志(`~/.flop/agents/wallet/t3/spend-*.json`,在 WSL 里)记了三个回合:G_n 730,340 / 831,399 / 1,499,767(延迟 29 / 31 / 38 秒),`aggregateGn` 3,061,506,`payable` 0.06123012 FLOP;`cooperative: false`;备注 "calibrated allowance cannot cover the verified work; left for timeout refund"。agent 的最终输出是 `API Error: 400 the miner refused this request before serving it: rendered chat leaves no completion context`。
+- **结算规则(SDK 0.17.1 `long-session.js` 的 `settleAllowed`;0.16.0 `direct-session.js` 的 `waitForSettlement` 同一条)**:`cap = min(snapshotCap, currentCap)`,`aggregateGn ≤ cap × min(开通道以来的块数, maxDuration)` 才允许合作结算,超过 `cap × maxDuration` 的只能超时退款。launcher 最多等 10 分钟(`turnTimeoutSeconds`),`session run` 一直等到能结算或通道到期。3.06M ÷ 4,507 = 679 个块,会话只用了约 70 个 → 等不到。
+- **退款**:块过 1,324,193 之后 `channel_recover.ps1 -Call timeout`,19:17 UTC 上块(tx `0xf98113f620cb72e27b5b9e9d9621c59a0e535a6871b66372f76fc8261db5c1a1`,`TimedOutRefunded` 1.28,手续费 0.710470)。两次手续费合计 **1.2749**。
+- **cap 的分布(扫块 1,322,970–1,322,999:1,051 次开通道、542 次结算、446 个矿工)**:cap 最低 0、P25 2,778、中位 4,933、P75 15,571、最高 221,565;m52 4,507、m57 20,605、m58 20,977、m29 14,972、m09 4,788、m23 4,657、m10 4,744、m21 4,487。结算的 `aggregateGn`:中位 64,294、P90 537,290、最高 9,636,187。24 小时超时占比 m10 48%、m52 / m09 / m23 33–34%,m57 / m58 22%、m29 28.5%。
+- **Claude Code 的请求有多大**:默认带 22 个工具定义、16 个 skill、5 个 agent(约 2.5 万 token);`--disallowedTools`(逗号分隔)之后 `init` 事件里只剩 Glob、Grep、Read、ToolSearch;`--bare` 连工具列表都不报(没有采用)。它对不认识的模型按 100 万上下文处理,不裁剪。
+- **第二次(没跑成)**:19:04–19:49 UTC 乘数 51.7–56.9。原定 m57 + `-MaxTokens 2048` + `--disallowedTools`。
 
 ## 2026-12-11(再续)— faucet 每钱包 24 小时上限 10 → 1000;哨兵指纹只算规则;基线空值 bug
 
