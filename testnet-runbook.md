@@ -73,6 +73,24 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-12(续)— T3 第二次没开成(`OfferNonceUsed`);容量预留会吃掉开通道手续费;乘数上限 50 → 5
+
+- **四笔被拒的开通道,共 1.9125 FLOP 手续费(20:06–21:52 UTC),钱包 19.193759 → 17.281291**:
+
+  | UTC | 通道 | tx | 链上结果 | 手续费 |
+  |---|---|---|---|---|
+  | 20:06:27 | 守护进程,矿工 m23 `5HHZnQyk…`,escrow 1.299999 | `0x10786662…` | `computeChannel.MinerCapacityFullyReserved: D-0542: the miner's live capacity reservations leave no room for this channel's rate.` | 0.549591 |
+  | 20:38:18 | 守护进程,矿工 m23,同上 | `0xabfff9b0…` | 同上 | 0.526046 |
+  | 21:47:28 | 守护进程,矿工 `5EcfXcmv…`,同上 | `0x91280923…` | 同上 | 0.433762 |
+  | 21:52:13 | T3 第二次,矿工 m57 | `0x5136a008…` | `computeChannel.OfferNonceUsed: This miner-scoped offer nonce was already accepted.` | 0.403069 |
+
+  手续费取自各笔的 `transactionPayment.TransactionFeePaid`(最后一笔的详情接口 503,由四次合计 1.912468 减前三笔得出)。四次都是 `openChannelWithProfiledOffer`,`success: false`;被拒的交易照样付整笔手续费。offer 路径的开通道手续费约 **0.0113 FLOP × 乘数**(0.403 在 35.7 倍,0.5496 在 48.6 倍)。
+- **容量预留(`capacity-reservation.js`,`readMinerCapacityState` / `minerCapacity`)**:每次开通道都要在矿工上预留它的通道速率(`rate`),链上按 `reserved + rate > cap` 拒绝。21:59 UTC 读数(块 1,328,989–1,328,993):m57 cap 164,844、通道速率 20,605、已预留 164,840、8 条活通道、`fits: false`(`fully_reserved`);m23 74,522 / 4,657、已预留 65,198、`fits: true`;`5EcfXcmv…` 76,495 / 4,780、已预留 71,700、`fits: true`。m23 和 `5EcfXcmv…` 两小时前刚拒绝过三次,现在又有余量 — 余量按分钟变,**预检只能少赔,不能保证不被拒**;乘数上限 5 倍时一次被拒 ≤ 0.06。flopmesh 的 `capacity_fits` 是索引,比链上慢。
+- **`miner_capacity.js`(新,只读)**:`node miner_capacity.js <ss58>…` 每个矿工一行 `{miner, cap, rate, reserved, live, max, recoveryPending, fits, reason, block}`,用 CLI 自带 SDK 的模块算,6 个矿工约 9.5 秒。守护进程的 `with_capacity` / `fit_candidates` 用它筛候选(只留 `fits`,通道速率 ≥ 15,000 的排前面);读不到(退出码不是 0)就不拦。
+- **T3 第二次的经过**:21:52:13 上链被拒 `OfferNonceUsed`,21:54 UTC 读 m57 已是 `fully_reserved`。launcher 把这次记成通道 `never opened`,却给 agent 回了 `API Error: 422 FLOP turn failed: opening escrow 980000000000000000 would pass the lifetime budget`(预算那句不是原因)。SDK 在 finalized 头上查过 `usedOfferNonces`,报价仍可能在上块前被别人用掉(#3519),没法预先排除。launcher 的 `--budget-flop 3` 是 `/root/.flop/agents/wallet/<agent-name>/` 一个状态目录的终身额度:第一个通道 1.28 + 手续费,退了款也不返还额度,所以新的会话要换 `--agent-name`(`coding_session.ps1 -AgentName`)。
+- **守护进程三处改(自测 51 项 ALL OK,提交 `a38b6dc`)**:`plan_session` 先过 `with_capacity`,全满记 `miners_full` 返回 5(30 分钟);`spend_one` 被拒 `MinerCapacityFullyReserved` 时把矿工加进 `SKIP`;`MAX_MULTIPLIER` 50 → 5(`multiplier_high` 的门槛跟着变)。
+- **T3 账**:两次合计赔 1.678 FLOP 手续费,量到 3,061,506 G_n,没有一笔结算;**停,等用户定**。再跑的条件:乘数 ≤ 5、`miner_capacity.js` 说 `fits`、通道速率高的矿工。
+
 ## 2026-12-12 — 锁了一天多的 1.3 FLOP 找回;未结通道检查重做;乘数回到 50 倍
 
 - **资金**:`channel_lookup.js --open` 只认 `forceOpen`(事件 `ForceOpenRequested`),12-11 08:57:18 UTC 走 offer 开的通道 `0x4d1e45fe32117598b48d0e1e735b1eaf32386a60c34c09cb7e5ad1042deaf081`(`openChannelWithProfiledOffer`,事件 `ChannelOpened`,矿工 m20 `5FRyMB7L…`,escrow 1.299999)被报成 `open none`;它一直是 `open`、`lockedComputeConsumed 0`,`openedAt` 1,268,876 + 1,200 早就过了。**余额看不出来**:锁定的 escrow 不走 `reserved`(free 19.8446、reserved 0),核对办法是 `2.1798 + 19.0 − 1.299999 − 三笔手续费 0.0352 = 19.8446`。
