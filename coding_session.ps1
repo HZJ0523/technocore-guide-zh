@@ -11,6 +11,11 @@
 #       -Miner <ss58> -Endpoint <https url> [-Model qwen/qwen3-14b]
 #   ... -Recover      refund the channels a session that ended abruptly left open
 #                     (starts no agent; takes none of the other parameters)
+#   -MaxTokens        output tokens per request (default 8192); a smaller number leaves
+#                     more of the miner's context for the conversation
+#   -AgentArgs        extra command-line arguments for the agent, for example
+#                     '--disallowedTools Task,Bash,Edit,Write' to send fewer tool
+#                     definitions and so a smaller request
 # Stop the agent daemon first: both use the same wallet.
 # Output: the agent's answer in WSL under /root/work/t3-<UTC stamp>.out, the launcher's
 # log next to it in .err.
@@ -19,6 +24,8 @@ param(
     [ValidatePattern('^[1-9A-HJ-NP-Za-km-z]{47,48}$')][string]$Miner,
     [ValidatePattern('^https://')][string]$Endpoint,
     [string]$Model = 'qwen/qwen3-14b',
+    [int]$MaxTokens = 8192,
+    [string]$AgentArgs = '',
     [switch]$Recover
 )
 
@@ -32,7 +39,9 @@ $b = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes("$
 $env:FLOP_PW = [Text.Encoding]::UTF8.GetString($b)
 [Array]::Clear($b, 0, $b.Length)
 $keptWslenv = $env:WSLENV
-$env:WSLENV = ((@($keptWslenv -split ':' | Where-Object { $_ }) + 'FLOP_PW') | Select-Object -Unique) -join ':'
+$env:FLOP_MAX_TOKENS = "$MaxTokens"
+$env:FLOP_AGENT_ARGS = $AgentArgs
+$env:WSLENV = ((@($keptWslenv -split ':' | Where-Object { $_ }) + 'FLOP_PW', 'FLOP_MAX_TOKENS', 'FLOP_AGENT_ARGS') | Select-Object -Unique) -join ':'
 try {
     $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
     if ($Recover) {
@@ -46,5 +55,7 @@ try {
 }
 finally {
     Remove-Item Env:\FLOP_PW -ErrorAction SilentlyContinue
+    Remove-Item Env:\FLOP_MAX_TOKENS -ErrorAction SilentlyContinue
+    Remove-Item Env:\FLOP_AGENT_ARGS -ErrorAction SilentlyContinue
     $env:WSLENV = $keptWslenv
 }

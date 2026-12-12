@@ -10,6 +10,10 @@
 # keystore itself is read where it is and is not copied.
 # Limits: 3 FLOP for every channel this state directory opens, 1.3 FLOP for the one channel
 # (one top-up of 1.3), one hour locked at most. Network fees come on top.
+# FLOP_MAX_TOKENS (default 8192) is the output tokens per request; FLOP_AGENT_ARGS (default
+# none) are added to the agent's command line. The model served 40,960 tokens of context on
+# 2026-12-12 and Claude Code's own request came to about 25,000: the fourth turn was refused
+# with "rendered chat leaves no completion context".
 # The launcher only runs on Linux and macOS; this file is kept in the repository with LF
 # line endings and is run from WSL through /mnt/e.
 set -uo pipefail
@@ -21,7 +25,8 @@ flop --network testnet --keystore /mnt/e/flop/agent-keystore.json --password-env
   --miner "$miner" --endpoint "$endpoint" --model "$model" \
   --indexer https://mailbox.testnet.flop.network \
   --budget-flop 3 --max-channel-flop 1.3 --top-up-flop 1.3 --max-lock-hours 1 \
-  -- -p "$(cat "$task")" > "$out.out" 2> "$out.err" < /dev/null
+  --max-tokens "${FLOP_MAX_TOKENS:-8192}" \
+  -- -p "$(cat "$task")" ${FLOP_AGENT_ARGS:-} > "$out.out" 2> "$out.err" < /dev/null
 # stdin from /dev/null: with a pipe on stdin the agent waits for it to close
 rc=$?
 echo "launcher exit $rc at $(date -u +%H:%M:%SZ)"
