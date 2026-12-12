@@ -21,7 +21,8 @@ flop --network testnet --keystore /mnt/e/flop/agent-keystore.json --password-env
   --miner "$miner" --endpoint "$endpoint" --model "$model" \
   --indexer https://mailbox.testnet.flop.network \
   --budget-flop 3 --max-channel-flop 1.3 --top-up-flop 1.3 --max-lock-hours 1 \
-  -- -p "$(cat "$task")" > "$out.out" 2> "$out.err"
+  -- -p "$(cat "$task")" > "$out.out" 2> "$out.err" < /dev/null
+# stdin from /dev/null: with a pipe on stdin the agent waits for it to close
 rc=$?
 echo "launcher exit $rc at $(date -u +%H:%M:%SZ)"
 exit $rc
