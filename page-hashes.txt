@@ -10,5 +10,5 @@ faq 349e1dfcbd7b
 miner_t 38100daecb7c
 ops 6ab6e1cec128
 chat_guide 57d8c913fcf5
-releases bfed51e6797b
+releases f59caed7358c
 fcfg 5f82c6913f19

@@ -39,6 +39,7 @@
 #   option:  --spend-only      spend what the wallet holds and do not claim
 # Files (all gitignored): agent_daily.log (one JSON line per step), agent_state.json
 # (pending nonce), agent_granted_at (epoch seconds of the last grant),
+# agent_channels.txt (channels whose recovery the CLI could not finish),
 # agent_daily.lock (prevents two runs at once).
 # Do not edit the file while a run is in progress: bash reads it line by line.
 ROOT=/e/flop
@@ -46,6 +47,7 @@ LOG="$ROOT/agent_daily.log"
 STATE="$ROOT/agent_state.json"
 LOCK="$ROOT/agent_daily.lock"
 GRANTED="$ROOT/agent_granted_at"
+CHANNELS="$ROOT/agent_channels.txt"
 MAX_ESCROW=9.99
 # Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8 FLOP): the escrow is only a cap, and
 # what earns is the compute a session buys. Several small sessions therefore earn more than
@@ -81,6 +83,14 @@ MIN_ESCROW=3.5
 # them 2026-12-05 23:05 to 23:26 UTC (fees 2.65 to 3.18, room 8.19 to 8.85) and
 # 2026-12-06 01:30 UTC (fees 3.69, room 7.55).
 MAX_FEES=2.6
+# The chain's fee multiplier the official SDK still opens a session under. From runtime
+# 1014049 the SDK refuses above 50x ("direct session open refused: chain fee multiplier
+# 51.37x exceeds ceiling 50x") and the runtime caps the multiplier at 100x; the CLI passes
+# no override. A higher reading therefore opens nothing, whatever the fees leave in the
+# balance, and is treated like a fee that leaves no room: looked at again in ten minutes.
+# On 2026-12-12 12:33 UTC the multiplier moved between 48 and 51x and the daemon spent its
+# tries on refusals that never reached the chain.
+MAX_MULTIPLIER=50
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -122,12 +132,12 @@ try:
     print('' if d is None else d if isinstance(d,(str,int,float)) else json.dumps(d))
 except Exception: print('')" "$1" "$2"; }
 now_ms() { python -I -c "import time; print(int(time.time()*1000))"; }
-# state: wallet balance, finalized lag and the fees of an open and of a recovery, as
-# JSON; {} when the RPC does not answer
-state() { node "$ROOT/channel_state.js" 2>/dev/null | python -I -c "import json,sys
+# state: wallet balance, finalized lag, the chain's fee multiplier and the fees of an open
+# and of a recovery, as JSON; {} when the RPC does not answer
+state() { node "$ROOT/channel_state.js" --quick 2>/dev/null | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{')
 try:
-    d=json.loads(t[i:]); print(json.dumps({'free':d['freeFlop'],'lag':int(d['head'])-int(d['finalized']),'spec':d['spec'],'openFee':d['forceOpenFee'],'recoverFee':d['timeoutFee']}))
+    d=json.loads(t[i:]); print(json.dumps({'free':d['freeFlop'],'lag':int(d['head'])-int(d['finalized']),'spec':d['spec'],'openFee':d['forceOpenFee'],'recoverFee':d['timeoutFee'],'mult':d['feeMultiplier']}))
 except Exception: print('{}')"; }
 # spendable <free balance>: MIN_ESCROW is left once the reserve is held back
 spendable() { python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - $RESERVE >= $MIN_ESCROW else 1)" "${1:-0}"; }
@@ -279,6 +289,44 @@ do_claim() {
 # SKIP: miners whose channel had to be recovered in this run; they are not tried again
 SKIP=""
 pick_miners() { python -I "$ROOT/pick_miners.py" "$1" "$SKIP" 2>/dev/null; }
+# live_channels <output of channel_lookup.js with ids>: prints the ids of the channels that
+# are still open, then the number of channels the output describes
+live_channels() { python -I -c "import json,sys
+live=[]; seen=0
+for line in sys.stdin:
+    if not line.startswith('channel '): continue
+    seen+=1
+    head, _, body=line[8:].partition(' ')
+    if 'not on chain' in body: continue
+    try: d=json.loads(body)
+    except Exception: live.append(head); continue
+    state=d.get('state'); state=next(iter(state),'') if isinstance(state,dict) else str(state)
+    if state!='closed': live.append(head)
+# written as bytes: a Windows text stream would end each line with a carriage return, and
+# the ids are written back to the list and compared with what was asked for
+sys.stdout.buffer.write((' '.join(live)+'\n'+str(seen)+'\n').encode())"; }
+# describe_channels <channel id>...: live_channels on what the chain holds for these ids
+describe_channels() { node "$ROOT/channel_lookup.js" "$@" 2>/dev/null | live_channels; }
+# unresolved_channels: 0 no channel of this daemon is waiting for a recovery, 1 one is
+# still open, 2 the RPC did not describe every channel (then nothing is known). spend_one
+# writes the id of a channel whose recovery the CLI could not finish to agent_channels.txt;
+# the chain then says whether it is still open (the id stays and no second channel is
+# opened) or closed (the id is dropped). The reader backend is not asked here: on
+# 2026-12-12 it answered 503 for at least one of ten transaction details in most reads, and
+# a check that waits for it holds the balance back for as long as the backend does. It
+# still lists what a killed run may have left behind (channel_lookup.js --open, daily check).
+unresolved_channels() {
+  local out live seen
+  [ -s "$CHANNELS" ] || return 0
+  out=$(describe_channels $(tr '\n' ' ' < "$CHANNELS"))
+  live=$(echo "$out" | head -n 1); seen=$(echo "$out" | tail -n 1)
+  # a channel the RPC did not describe is not known to be closed
+  [ "$seen" = "$(wc -l < "$CHANNELS")" ] || return 2
+  [ -n "$live" ] || { rm -f "$CHANNELS"; return 0; }
+  printf '%s\n' $live > "$CHANNELS"
+  log "{\"step\":\"spend\",\"result\":\"channel_open\",\"channels\":\"$live\"}"
+  return 1
+}
 # channel_on_chain <channel id>: 0 held by the chain, 1 known not to be, 2 the RPC did
 # not answer (then nothing is known)
 channel_on_chain() {
@@ -310,6 +358,9 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
     if [ -n "$(field channel "$out")" ]; then
       outcome=$(field diagnostics.recovery.outcome "$out")
       if [ "$outcome" = confirmed ]; then return 3; fi
+      # The recovery did not finish: remember the channel until the chain says it is closed
+      # (2026-12-11: channel 0x4d1e45fe stayed open with 1.3 FLOP for a day).
+      grep -qxF "$(field channel "$out")" "$CHANNELS" 2>/dev/null || echo "$(field channel "$out")" >> "$CHANNELS"
       # A force-open the miner never acknowledged expires on chain and the escrow comes
       # back; once the CLI confirms that, the miner is given up. "Open submission
       # outcome unknown" means the CLI lost the RPC before the answer arrived: on
@@ -335,16 +386,25 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
 # floor, and the session loop in do_spend already re-plans from the balance after each
 # session.
 # Returns 0 ready, 1 nothing left to spend, 2 RPC down, 3 no miner for this escrow,
-# 4 the fees leave no room for a session. FREE and FEES hold the balance and the fees read.
+# 4 the fees leave no room for a session or the multiplier is above MAX_MULTIPLIER (a
+# fee_high or a multiplier_high line is written). FREE and FEES hold the balance and the
+# fees read.
 plan_session() {
-  local s free room
+  local s free room mult
   ESCROW= CANDIDATES= FREE= FEES=
   s=$(state); free=$(field free "$s")
   [ -z "$free" ] && return 2
+  mult=$(field mult "$s")
+  [ -z "$mult" ] && return 2
   FREE=$free
   FEES="\"free\":$free,\"open_fee\":$(field openFee "$s"),\"recover_fee\":$(field recoverFee "$s")"
   spendable "$free" || return 1
-  room=$(fee_room "$free" "$(field openFee "$s")" "$(field recoverFee "$s")") || return 4
+  # logged here and not by the caller so that the two reasons for waiting can be told apart
+  # in the log: multiplier_high opens nothing at any balance, fee_high depends on the balance
+  python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) <= $MAX_MULTIPLIER else 1)" "$mult" \
+    || { log "{\"step\":\"spend\",\"result\":\"multiplier_high\",$FEES,\"multiplier\":$mult}"; return 4; }
+  room=$(fee_room "$free" "$(field openFee "$s")" "$(field recoverFee "$s")") \
+    || { log "{\"step\":\"spend\",\"result\":\"fee_high\",$FEES}"; return 4; }
   ESCROW=$(python -I -c "import sys; print(round(min(float(sys.argv[1]), $PREFERRED_ESCROW) - 0.000001, 6))" "$room")
   CANDIDATES=$(pick_miners "$ESCROW")
   if [ -z "$CANDIDATES" ] && python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) > $PREFERRED_ESCROW else 1)" "$room"; then
@@ -354,18 +414,22 @@ plan_session() {
   [ -n "$CANDIDATES" ] || return 3
   return 0
 }
-# do_spend: 0 all spent that can be, 1 stopped (no miner, RPC down, or a channel may be
-# open and unresolved), 4 stopped because the fees leave no room for a session
+# do_spend: 0 all spent that can be, 1 stopped (no miner, or a channel may be open and
+# unresolved), 2 RPC down (looked at again in two minutes), 4 stopped because the fees
+# leave no room for a session or the multiplier is above MAX_MULTIPLIER (ten minutes)
 do_spend() {
   local rc plan cand name min miner endpoint model via n
   for n in $(seq 1 "$MAX_SESSIONS"); do
     plan_session; rc=$?
     case "$rc" in
       1) log "{\"step\":\"spend\",\"result\":\"done\",\"free\":\"$FREE\"}"; return 0 ;;
-      2) log "{\"step\":\"spend\",\"result\":\"rpc_down\"}"; return 1 ;;
+      # 2, not 1: on 2026-12-12 the public RPC answered one read and missed the next, and
+      # a 19.8-FLOP balance waited half an hour for each missed read.
+      2) log "{\"step\":\"spend\",\"result\":\"rpc_down\"}"; return 2 ;;
       3) log "{\"step\":\"spend\",\"result\":\"no_miner\",\"escrow\":\"$ESCROW\"}"; return 1 ;;
-      # looked at again in ten minutes: the fee multiplier moves within minutes
-      4) log "{\"step\":\"spend\",\"result\":\"fee_high\",$FEES}"; return 4 ;;
+      # looked at again in ten minutes: the fee multiplier moves within minutes. The line
+      # (fee_high or multiplier_high) was written by plan_session.
+      4) return 4 ;;
     esac
     rc=1
     for cand in $CANDIDATES; do
@@ -403,6 +467,10 @@ run_cycle() {
       || { log "{\"step\":\"gate\",\"result\":\"fee_high\",\"free\":$(field free "$s"),\"open_fee\":$(field openFee "$s"),\"recover_fee\":$(field recoverFee "$s")}"; return 4; }
     do_claim; rc=$?; [ "$rc" -eq 0 ] || return "$rc"
   fi
+  # Never open a second channel while one is unresolved: a session whose recovery failed
+  # leaves its escrow locked (2026-12-11 08:57 UTC, channel 0x4d1e45fe, when the public RPC
+  # went down mid-session), and spending again would lock a second escrow on top.
+  unresolved_channels; rc=$?; [ "$rc" -eq 0 ] || return "$rc"
   do_spend
 }
 acquire_lock || exit 3

@@ -73,6 +73,20 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-12 — 锁了一天多的 1.3 FLOP 找回;未结通道检查重做;乘数回到 50 倍
+
+- **资金**:`channel_lookup.js --open` 只认 `forceOpen`(事件 `ForceOpenRequested`),12-11 08:57:18 UTC 走 offer 开的通道 `0x4d1e45fe32117598b48d0e1e735b1eaf32386a60c34c09cb7e5ad1042deaf081`(`openChannelWithProfiledOffer`,事件 `ChannelOpened`,矿工 m20 `5FRyMB7L…`,escrow 1.299999)被报成 `open none`;它一直是 `open`、`lockedComputeConsumed 0`,`openedAt` 1,268,876 + 1,200 早就过了。**余额看不出来**:锁定的 escrow 不走 `reserved`(free 19.8446、reserved 0),核对办法是 `2.1798 + 19.0 − 1.299999 − 三笔手续费 0.0352 = 19.8446`。
+- **恢复**:停守护进程 → `powershell -NoProfile -ExecutionPolicy Bypass -File E:\flop\channel_recover.ps1 -Call timeout -ChannelId 0x4d1e45fe…`,12:41:33 UTC 上块(tx `0x488d0403dedddf77f1681d86d8278b892fa0828cbbd387202005ff4e778585d3`),事件 `computeChannel.TimedOutRefunded` 1.299999,手续费 0.675887(乘数 50 倍);通道 `closed`,钱包 19.844571651 → **20.468684035**,nonce 33。
+- **守护进程四处改**(自测 46 项 ALL OK):
+  - 未结通道检查改用本地清单 `agent_channels.txt`:`spend_one` 在 CLI 的恢复没有 `confirmed` 时把通道 id 写进去;`unresolved_channels` 每轮花钱前用 `channel_lookup.js <id…>` 问链上,没关 → `channel_open`(停,30 分钟),RPC 没把每个 id 都描述到 → 2 分钟,关了 → 删 id。不再每轮问只读后端(单笔详情 `/api/transactions/<hash>` 十次里四五次 503)。被杀的运行留下的、没来得及写进清单的通道,仍靠日检的 `--open`。
+  - `channel_lookup.js --open` 认四种 open;`--open` 的注释和 T1 的日检说明同步。
+  - `rpc_down` 2 分钟后再看(原 30 分钟);`channel_state.js --quick` 跳过矿工总数(36–42 秒 → 16 秒),`state()` 改用它并多输出 `mult`。
+  - 乘数门 `MAX_MULTIPLIER=50`(`plan_session`):SDK 0.16.0 `fee-guard.js` 的默认上限,运行时 1014049 封顶 100 倍;读数 > 50 记 `multiplier_high`、10 分钟后再看。
+- **两个 Windows 坑(都在自测里被抓住)**:Python 的文本 stdout 在管道里以 `\r\n` 结尾,`live_channels` 输出的 id 和计数会带回车(写回清单、和行数比较都会错)→ 改用 `sys.stdout.buffer.write`;`channel_lookup.js` 的行前缀 `channel ` 是 8 个字符,切片多切了一个。
+- **乘数**:12-11 约 1 倍 → 12-12 12:17–12:46 UTC 48.5 → 52.96 倍。CLI 0.11.1 的拒绝原文:`direct session open refused: chain fee multiplier 51.372751456310840829x exceeds ceiling 50x`(`channel: null`,不花钱)。CLI 0.12.1 的 CHANGELOG 里 `session run` 没变、没有覆盖参数,不升。
+- **公共 RPC**:flopmesh 12-11 08:50–09:48 UTC `CONGESTED`,12-12 `HEALTHY`;完整读取时好时坏(守护进程两轮 `rpc_down`),只读 header 的探针 5–7 秒。
+- **没完成的**:长提示词会话的 `aggregateGn` 验证(还没有一笔成功的)、第二次领水实测(要先把钱包里的花掉)— 都卡在乘数 > 50。
+
 ## 2026-12-11(再续)— faucet 每钱包 24 小时上限 10 → 1000;哨兵指纹只算规则;基线空值 bug
 
 - **03:13 UTC**:`rolling24HourCapFlop` 10 → **1000**,`pendingGrants` 390 → 0;每笔 10、冷却 86400 s、门槛 0.425、`refillSpendMultiplier 2` 不变。07:39 领水并结算后实测第二次领水是否放行(新 nonce),决定要不要把守护进程改成"领→花→再领"。

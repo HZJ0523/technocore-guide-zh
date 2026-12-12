@@ -76,6 +76,35 @@ check "claim_step forgets a busy nonce" "$CLAIM_RC $(pending_nonce)" "3 "
 rm -f "$GRANTED"; claim_once() { echo '{"http":429,"success":false,"reason":"address_cooldown","action":"retry_later","retryAfterSeconds":86251}'; }
 set_pending 1796887321236; claim_step
 check "claim_step reads address_cooldown as the grant" "$CLAIM_RC $(pending_nonce)$([ -f "$GRANTED" ] && echo granted)" "0 granted"
+# plan_session on faked readings (2026-12-12): the official SDK opens nothing above 50x from
+# runtime 1014049 and the CLI has no override, so such a reading waits like a fee that leaves
+# no room, while 49.5x plans the preferred size and a reading without a multiplier is no read
+state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":51.37275145631084}'; }
+pick_miners() { echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer"; }
+plan_session >/dev/null
+check "plan_session waits above the SDK fee ceiling" "$? $ESCROW" "4 "
+check "plan_session names the ceiling in its line" "$(tail -n 1 "$LOG" | python -I -c "import json,sys; print(json.load(sys.stdin)['result'])")" "multiplier_high"
+state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":49.5}'; }
+plan_session >/dev/null
+check "plan_session plans a session under the fee ceiling" "$? $ESCROW" "0 1.299999"
+state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682}'; }
+plan_session >/dev/null
+check "plan_session treats a reading without a multiplier as no read" "$?" "2"
+# unresolved_channels on a faked chain read (2026-12-12): a channel the RPC did not describe
+# is not known to be closed, a closed one is forgotten, an open one is kept and stops spending
+CHANNELS=$(mktemp -u /tmp/agent_selftest_channels.XXXXXX)
+printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
+describe_channels() { printf '0xbbbb\n1\n'; }
+unresolved_channels; check "unresolved_channels keeps the list when the RPC described too little" "$? $(wc -l < "$CHANNELS")" "2 2"
+describe_channels() { printf '\n2\n'; }
+unresolved_channels; check "unresolved_channels forgets closed channels" "$? $([ -f "$CHANNELS" ] && echo kept || echo removed)" "0 removed"
+printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
+describe_channels() { printf '0xaaaa\n2\n'; }
+unresolved_channels; check "unresolved_channels keeps an open channel and stops" "$? $(tr '\n' ' ' < "$CHANNELS")" "1 0xaaaa "
+rm -f "$CHANNELS"
+unresolved_channels; check "unresolved_channels passes without a list" "$?" "0"
+check "live_channels reads an open channel" "$(printf '%s\n' 'head 1' 'channel 0xaaaa {"state":{"open":null},"escrow":"1"}' | live_channels | tr '\n' ' ')" "0xaaaa 1 "
+check "live_channels reads a closed and a missing channel" "$(printf '%s\n' 'channel 0xaaaa {"state":{"closed":null}}' 'channel 0xbbbb not on chain' | live_channels | tr '\n' ' ')" " 2 "
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"
@@ -84,6 +113,6 @@ kill "$SP" 2>/dev/null; wait "$SP" 2>/dev/null
 rm -f "$LOCK"
 acquire_lock && echo "ok   lock acquired when free (pid $$)" || { echo "FAIL lock: could not acquire"; fail=1; }
 rm -f "$LOCK"
-rm -f "$LOG" "$GRANTED"
+rm -f "$LOG" "$GRANTED" "$CHANNELS"
 [ "$fail" = 0 ] && echo "ALL OK" || echo "SOME CHECKS FAILED"
 exit "$fail"

@@ -1,5 +1,6 @@
 // Read-only Testnet state for the daily check and for the agent daemon's RPC gate.
 // Usage: node E:\flop\channel_state.js        (FLOP_AGENT=<ss58> for another wallet)
+//        node E:\flop\channel_state.js --quick  the same without the miner count
 // Prints runtime, finalized lag, voucher campaign state, agent voucher balance,
 // network counts, the wallet's free balance and nonce, a few chain switches, and what
 // a session open and a session recovery cost in transaction fees right now.
@@ -15,6 +16,12 @@ const AGENT = process.env.FLOP_AGENT || '5ED4bNNKCq6miyYyyeURuNWpirECfuDxt465aAt
 const RPC = process.env.FLOP_RPC || 'wss://testnet.flop.network';
 const AGENT_VOUCHER = '0x9eeb574d95c5fec6786b691f65a4b78ca519c5241883113a15418f44f7f076ee';
 
+// --quick prints null for the miner count. That count reads a map of about 11,700 entries
+// and took 23 of the 36 seconds of a full read on 2026-12-12; the agent daemon runs this
+// script on every cycle for the balance, the finalized lag and the two fees only, up to
+// twelve times per cycle, and that morning two full reads in ten minutes came back empty
+// on the public RPC.
+const QUICK = process.argv.includes('--quick');
 const count = async (query) => (await query.entries()).length;
 const plain = async (query) => {
   const value = await query();
@@ -49,7 +56,7 @@ const estimate = async (tx, nonce) => Number(BigInt((await tx.paymentInfo(AGENT,
     campaign: campaign ? Object.keys(campaign)[0] : null,
     campaignExpiresAt: campaign && campaign.active ? new Date(Number(campaign.active.expiresAt)).toISOString() : null,
     agentVouchers: voucherAccount ? Number(BigInt(voucherAccount.balance)) / 1e18 : 0,
-    miners: await count(api.query.minerStaking.miners),
+    miners: QUICK ? null : await count(api.query.minerStaking.miners),
     validatorsActive: (await api.query.validators.activeValidators()).length,
     nonce: account.nonce.toString(),
     freeFlop: Number(account.data.free) / 1e18,

@@ -6,8 +6,9 @@
 // --open is the daily check for a channel left behind when a run was killed before the
 // CLI could recover it (2026-12-03: the session ended with a force-opened channel in
 // pendingAck and 6.35 FLOP stayed locked for a day). It reads the wallet's latest
-// transactions from the reader backend, takes the channel of every successful forceOpen
-// and prints the ones whose state is not "closed". A session that is running at that
+// transactions from the reader backend, takes the channel of every successful open
+// (forceOpen, and an open through a signed offer) and prints the ones whose state is not
+// "closed". A session that is running at that
 // moment shows up too, so read it next to the daemon log. The reader backend answered
 // 503 on 2026-12-07, so each read is tried three times and a failure is reported as
 // "open unknown", never as "open none".
@@ -20,7 +21,18 @@ const MINE = process.argv.includes('--open');
 const ids = process.argv.slice(2).filter((arg) => arg !== '--open');
 const READER = 'https://testnet-reader.flop.network/api';
 
-// openedChannels: the ids of the channels the wallet's latest successful forceOpens created
+// openedChannels: the ids of the channels the wallet's latest successful opens created. A
+// session is opened through forceOpen (event ForceOpenRequested) or, for a miner that
+// publishes offers only, through a signed offer (openChannel, openChannelWithOffer,
+// openChannelWithProfiledOffer: event ChannelOpened). Only forceOpen was listed until
+// 2026-12-12, so the offer-opened channel of 2026-12-11 08:57 UTC read as "open none"
+// while its 1.3 FLOP stayed locked, and the daemon would have opened more channels.
+const OPENS = {
+  forceOpen: 'ForceOpenRequested',
+  openChannel: 'ChannelOpened',
+  openChannelWithOffer: 'ChannelOpened',
+  openChannelWithProfiledOffer: 'ChannelOpened',
+};
 const openedChannels = async () => {
   const get = async (path) => {
     for (let attempt = 1; ; attempt++) {
@@ -33,11 +45,11 @@ const openedChannels = async () => {
   const list = await get('/accounts/' + AGENT + '/transactions');
   const found = [];
   for (const tx of list.slice(0, 30)) {
-    if (tx.method !== 'forceOpen' || !tx.success) continue;
+    if (tx.section !== 'computeChannel' || !OPENS[tx.method] || !tx.success) continue;
     const detail = await get('/transactions/' + tx.hash);
     for (const event of detail.events || []) {
       const data = event.data || {};
-      const id = event.method === 'ForceOpenRequested' && (Array.isArray(data) ? data[0] : data.channelId);
+      const id = event.method === OPENS[tx.method] && (Array.isArray(data) ? data[0] : data.channelId);
       if (id && !found.includes(id)) found.push(id);
     }
   }
