@@ -111,10 +111,16 @@ check "remember_channel keeps each id once" "$(tr '\n' ' ' < "$CHANNELS")" "0xaa
 # are replaced inside a subshell. When the chain does not hold the channel the same miner is
 # asked three times; when the chain holds it or cannot tell, spend_one stops with 2 at once.
 unknown_answer='{"ok":false,"code":"SESSION_FAILED","message":"offer open outcome unknown; reconcile this channel at finality before retrying (channel 0xdddd)","channel":"0xdddd","recovery":"inspect finalized channel and terminal events before retrying"}'
-spend_one_fake() { local calls; calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; powershell() { echo x >> "$calls"; echo "$unknown_answer"; }; log() { :; }; sleep() { :; }; spend_one 1.3 5HHA https://m23.flopmesh.com qwen/qwen3-14b offer; echo "rc=$? calls=$(tr -d ' ' < <(wc -l < "$calls"))"; rm -f "$calls"; }
-check "spend_one asks the same miner three times when the channel is not on chain" "$( ( channel_on_chain() { return 1; }; spend_one_fake ) | tr '\n' ' ')" "rc=1 calls=3 "
-check "spend_one stops at once when the chain cannot tell" "$( ( channel_on_chain() { return 2; }; spend_one_fake ) | tr '\n' ' ')" "rc=2 calls=1 "
-check "spend_one stops at once when the channel is on chain" "$( ( channel_on_chain() { return 0; }; spend_one_fake ) | tr '\n' ' ')" "rc=2 calls=1 "
+spend_one_fake() { local answer="$1" calls; calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; powershell() { echo x >> "$calls"; echo "$answer"; }; log() { :; }; sleep() { :; }; spend_one 1.3 5HHA https://m23.flopmesh.com qwen/qwen3-14b offer; echo "rc=$? calls=$(tr -d ' ' < <(wc -l < "$calls"))"; rm -f "$calls"; }
+check "spend_one asks the same miner three times when the channel is not on chain" "$( ( channel_on_chain() { return 1; }; spend_one_fake "$unknown_answer" ) | tr '\n' ' ')" "rc=1 calls=3 "
+check "spend_one stops at once when the chain cannot tell" "$( ( channel_on_chain() { return 2; }; spend_one_fake "$unknown_answer" ) | tr '\n' ' ')" "rc=2 calls=1 "
+check "spend_one stops at once when the channel is on chain" "$( ( channel_on_chain() { return 0; }; spend_one_fake "$unknown_answer" ) | tr '\n' ' ')" "rc=2 calls=1 "
+# A miner without a free offer, or an unreadable listing, is asked again: nothing was
+# submitted. A refusal on chain cost its fee, so that miner is not asked again here.
+no_offer_answer='{"ok":false,"code":"SESSION_FAILED","message":"no live signed offer matches the miner, model, escrow and duration; verify the offer source or wait for fresh terms. No channel was submitted","channel":null,"recovery":"no channel reported"}'
+check "spend_one asks again while the miner has no free offer" "$( ( spend_one_fake "$no_offer_answer" ) | tr '\n' ' ')" "rc=1 calls=3 "
+check "spend_one asks again when the offer listing was unreadable" "$( ( spend_one_fake '{"ok":false,"code":"SESSION_FAILED","message":"session offer discovery HTTP 503; check that this indexer serves GET /api/session-offers","channel":null,"recovery":"no channel reported"}' ) | tr '\n' ' ')" "rc=1 calls=3 "
+check "spend_one does not ask again after a refusal on chain" "$( ( spend_one_fake '{"ok":false,"code":"SESSION_FAILED","message":"computeChannel.OfferNonceUsed: This miner-scoped offer nonce was already accepted.","channel":null,"recovery":"no channel reported"}' ) | tr '\n' ' ')" "rc=1 calls=1 "
 printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
 rm -f "$CHANNELS"
 unresolved_channels; check "unresolved_channels passes without a list" "$?" "0"

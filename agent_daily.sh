@@ -428,7 +428,11 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
       esac
       return 2
     fi
-    case "$out" in *RPC\ unreachable*|*timed\ out*|*WebSocket\ is\ not\ connected*|*Failed\ WS\ Request*|*must\ resolve\ to\ one\ verified\ registry\ identity*) sleep 60 ;; *) return 1 ;; esac
+    # A miner with no free offer is asked again too (2026-12-13): the miners publish a few
+    # signed offers every few minutes and other agents use them within seconds (m50 had
+    # 4 free at 06:40:02 UTC and none at 06:40:52; the one it listed at 06:39 was used by
+    # 06:38). Nothing is submitted for either answer, so the retry is free.
+    case "$out" in *RPC\ unreachable*|*timed\ out*|*WebSocket\ is\ not\ connected*|*Failed\ WS\ Request*|*must\ resolve\ to\ one\ verified\ registry\ identity*|*no\ live\ signed\ offer*|*offer\ discovery\ HTTP\ 503*) sleep 60 ;; *) return 1 ;; esac
   done
   return 1
 }
