@@ -30,7 +30,7 @@ https://docs.flop.network/docs/soft-and-hard-tiers 2026-09-29 3f9a4148fa3e
 https://docs.flop.network/docs/staking-and-slashing 2026-11-25 b60fd2af39b5
 https://docs.flop.network/docs/team-and-company 2026-10-30 28237f368984
 https://docs.flop.network/docs/technology-and-chain 2026-11-18 e8bfd68f823f
-https://docs.flop.network/docs/testnet-and-timeline 2026-11-24 d3c1a9c83426
+https://docs.flop.network/docs/testnet-and-timeline 2026-11-24 cc77585a9e47
 https://docs.flop.network/docs/testnet-free-broker 2026-12-04 100e8f0a263b
 https://docs.flop.network/docs/testnet-free-broker-voucher-register 2026-12-08 f1669cae3b49
 https://docs.flop.network/docs/testnet-validator-seats 2026-12-08 8bb315aec4aa
