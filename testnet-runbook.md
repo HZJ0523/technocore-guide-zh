@@ -73,6 +73,28 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-13(续)— 日检:报价是抢的;官方信箱 13,045 条;12 月 13 日的矿工安装器;四个和我方发现对应的 issue
+
+- **日检读数(06:29–06:45 UTC)**:spec 1014049、campaign active(到 2027-02-28 06:51:13 UTC)、`inferenceFeeStatus` Ready、矿工 11,767、验证者 241、四个开关/计数仍是基线(false / false / 0 / 0)、乘数 3.43(forceOpen 0.0317、timeout 0.0470)、钱包 17.281290965682103、nonce 39、voucher 79.18167、无未结通道。faucet 规则没变(`grantFlop 1`、`refillFlop 10`、`rolling24HourCapFlop 1000`、`refillSpendMultiplier 2`、`minimumRefillSpendFlop 0.425`、`cooldownSeconds 86400`、`perClient.ipCooldownSeconds 10`);排队 `waiting` 49 / 2,800;refill 池 24 小时已用 1,465 万 / 5000 万。npm cli 0.12.1 / sdk 0.17.1 / client 0.3.0、PyPI 0.7.1,都没变;网关 11 个模型;flopmesh `rpc-health` HEALTHY。**自 12-11 07:50 UTC 领到 19 FLOP 以来没有一笔结算。**
+- **报价是抢的(06:38–06:41 UTC 每 20 秒读一次官方信箱 + 链上 `usedOfferNonces`)**:
+
+  | UTC | m50 `5HEW99y1…` | m12 `5CHv6gfh…` |
+  |---|---|---|
+  | 06:38:49 | 2 条,0 空闲(最新一条 404 秒前发布) | 1 条,0 空闲 |
+  | 06:39:11 | 2 条,0 空闲 | 2 条,0 空闲(最新 14 秒前发布,已被用) |
+  | 06:39:34 | 2 条,0 空闲 | 1 条,0 空闲 |
+  | 06:40:02 | 6 条,**4 空闲**(最新 5 秒前发布) | 1 条,0 空闲 |
+  | 06:40:27 | 5 条,3 空闲 | 1 条,0 空闲 |
+  | 06:40:52 | 2 条,0 空闲 | 1 条,0 空闲 |
+
+  矿工每几分钟发布一批签名报价,有效期约 576 个块(约 20 分钟),但空闲的几秒到几十秒内就被别的 agent 用掉。报价字段:`feeProfile` 1、`precision` 2、`maxTurns` 1024、`maxDuration` 780 或 1200、`capacityHint` 1;信箱每条还带 `publishedAt`、`venue`、`venueVerified` 和 `onChainFacts.reliability`(`settledCount` / `timeoutCount` / `offerOpenFailedCount` / `lastFailedOfferOpens` 等;例:`5HmvRNML…` 结算 5,369、超时 5,141)。SDK 0.16.0 `direct-offers.js` 的过滤条件:`!offer.forward`、`feeProfile` 等于链上期望值(`newSessionOfferFeeProfile`:`validators.inferenceFeeStatus` 为 Ready 时返回 `INDEXED_INFERENCE_FEE_PROFILE`)、矿工相同、`expiry > 块高`、`1 ≤ maxTurns ≤ 常量`、`maxDuration > 0`、`minEscrow ≤ maxFlop`、模型哈希相同、`precision` 相同、签名有效、`usedOfferNonces(miner, nonce)` 为空 — 任何一条不满足都不发交易。
+- **官方信箱的量**:`/api/session-offers` 共 13,045–13,072 条(12-12:28,293;12-11:31,748),按 `model=0x4f8fcb14…34ce&minExpiry=<块高>` 读四页共 400 条、159 个矿工,112 个的最低 escrow ≤ 1.3(很多是 2e-8 FLOP 这种象征值);信箱的报价不带端点。flopmesh 自己的 `/api/session-offers` 列 60 行(每台一条,带 `endpoint`、`model_slug`、`routable`、`capacity_fits`),qwen3-14b 且 ≤ 1.3 的 19 台,其中 `maxDuration` 1200 的:m09、m20、m29、m32、m39、m55、m56、m57、m58、m60、m61、m62;780 的:m06、m12、m19、m23、m50、m52、m53。flopmesh 列表里每条报价离到期只剩 −105 到 +394 个块(按我假设的块高 1,344,800 估,实际链头当时约 1,344,7xx)— 每台同时只挂一两条,几分钟到十几分钟内到期。`pick_miners.py 1.3` 当天只给 m50、m12。直接问矿工要报价(POST `<endpoint>/session/offer`)在 m57 上回 503。
+- **跟踪索引 `flop.trackingport.com/api/miners`**:534 行(`settling` 418、`quiet` 23、`not-acking` 93),读取 2.2 秒;字段 `address`、`endpoint`(可为空)、`models`、`settled24h`、`outcomes24h`、`acceptRate24h`、`doneRate24h`、`successRate24h`、`payers`、`status`。
+- **守护进程 `spend_one` 再改一处(自测 57 → 60 ALL OK,提交 `7c659f9`)**:`no live signed offer …` 和 `session offer discovery HTTP 503 …` 加入"等 60 秒、同一个矿工再试"的名单(和 `RPC unreachable` 同一类:没有发交易);`OfferNonceUsed` 这类链上拒绝的回答不在名单里,自测 `spend_one does not ask again after a refusal on chain` 守着。
+- **docs 两页变了**(`testnet-and-timeline?network=testnet`、`run-miner?network=testnet`,二次读取确认;`Last updated` 仍是 2026-11-24):**13 December Testnet installer** — `B=https://flop.network/releases/cli/miner-pack-testnet-20261213`,`flop-miner-pack-public-testnet.tar.gz`,sha256 `d0386b4d485cc909a9be4093329ef689de5580fc9ed07db92ac97298fd1c2a01`,`tar xzf … && cd flop-miner-pack && sudo ./install.sh miner-01 --public-host miner.example.com`;经 Testnet 信箱自动测 GPU,"Measurements do not set caps, admission or payments";`sudo ./self-check.sh`;1–8 张整卡、计算能力 ≥ 8.0、每张 ≥ 16,000 MiB、一张 ≥ 23,774 MiB;11-28 的包(`c9e65333…0a68`)留给手动安装。docs 仓库不公开(`flop-labs/docs` 回 Not found),没有 diff 可看,只能读全文;`.md` 版本的 URL 回 Not found。
+- **GitHub(06:35 UTC)**:`sv` 只回了一条("Community Testnet validators can go ahead and upgrade to **v0.1.713**")。#3531(`babe.expectedBlockTime` 1000 毫秒、实际约 2.25 秒 → SDK 的合作结算提前放弃;12-13 03:00 UTC 第三方在 SDK 0.17.0 上又确认两次)、#3563(SDK 0.17.1 `submit()` 在 finalized 落后超过 5 个块时对非最终块签名;评论实测公共 RPC 各节点高度不一)、#3613(CLI 的 JSON 要带 `extrinsicHash` 和出错的层)、#2445(对容量已满的矿工照样提交;SDK 0.17.0 两天 21 次)。
+- **官方 X**:没有 12-11 之后的官方帖。社区里有人在卖测试网代币。
+
 ## 2026-12-13 — 用户定 T3 先留着;夜里 8 次开通道都没到链上;一个块约 2.1 秒(更正)
 
 - **用户 12-13 06:04 UTC 回"先留着"**(对着我的建议:乘数 ≤ 2 倍再试一次,最多赔约 0.05;成功就每天跑两三个任务,再失败就关掉)。T3 第三次的条件写在 tasks.md 的 T3:乘数 ≤ 2、`miner_capacity.js` 读到 `fits: true` 的高通道速率矿工(m57 / m58 / m29)、`-AgentName t3-3`、跑之前停守护进程。
