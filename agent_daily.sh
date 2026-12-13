@@ -373,6 +373,9 @@ channel_on_chain() {
   case "$line" in ''|*'error'*) return 2 ;; *'not on chain') return 1 ;; esac
   return 0
 }
+# remember_channel <id>: an unresolved channel id is kept once in the list until
+# unresolved_channels has read the chain for it
+remember_channel() { grep -qxF "$1" "$CHANNELS" 2>/dev/null || echo "$1" >> "$CHANNELS"; }
 # spend_one <escrow> <miner> <endpoint> <model> <force|offer>:
 #   0 settled, 1 failed before any channel existed and another miner can be tried,
 #   2 a channel may be open and unresolved, 3 a channel was opened, never served and
@@ -382,7 +385,7 @@ channel_on_chain() {
 # miner and model that resolved a minute later), so those answers are retried on the
 # same miner before it is given up.
 spend_one() {
-  local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome
+  local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome look
   for tries in 1 2 3; do
     out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" 2>&1 | tr -d '\r' | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{'); j=t.rfind('}')
@@ -401,16 +404,27 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
       if [ "$outcome" = confirmed ]; then return 3; fi
       # The recovery did not finish: remember the channel until the chain says it is closed
       # (2026-12-11: channel 0x4d1e45fe stayed open with 1.3 FLOP for a day).
-      grep -qxF "$(field channel "$out")" "$CHANNELS" 2>/dev/null || echo "$(field channel "$out")" >> "$CHANNELS"
+      remember_channel "$(field channel "$out")"
       # A force-open the miner never acknowledged expires on chain and the escrow comes
       # back; once the CLI confirms that, the miner is given up. "Open submission
       # outcome unknown" means the CLI lost the RPC before the answer arrived: on
       # 2026-12-02 both such opens had been refused on chain and only the fee was gone.
       # Anything else leaves the escrow locked, and opening more channels would lock more.
       case "$out" in *outcome\ unknown*)
-        sleep 60; channel_on_chain "$(field channel "$out")"
+        sleep 60; channel_on_chain "$(field channel "$out")"; look=$?
         # 1 = known not on chain: another miner can be tried; on chain or unknown: stop
-        [ $? -eq 1 ] && return 1; return 2 ;;
+        [ "$look" -eq 1 ] || return 2
+        # The CLI says the same when it refused to sign at all. On 2026-12-13 four of
+        # eight connections to the public RPC landed on a backend whose finalized head
+        # was 46 minutes old, and the SDK answers such a head with "the RPC node's
+        # finalized head is 2777.9 s old (limit 16 s, a quarter of the 64-block spend
+        # era) ... Refusing to sign a spend". Nothing was signed, so nothing was paid
+        # (nine such answers overnight, nonce and balance unchanged): the same miner is
+        # asked again on a new connection. The id is in the list (above) in case the
+        # transaction did go out and lands after this look; unresolved_channels reads
+        # the chain for it before the next cycle spends anything.
+        [ "$tries" -lt 3 ] && { sleep 60; continue; }
+        return 1 ;;
       esac
       return 2
     fi

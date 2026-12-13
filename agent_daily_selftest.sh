@@ -102,6 +102,20 @@ unresolved_channels; check "unresolved_channels forgets closed channels" "$? $([
 printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
 describe_channels() { printf '0xaaaa\n2\n'; }
 unresolved_channels; check "unresolved_channels keeps an open channel and stops" "$? $(tr '\n' ' ' < "$CHANNELS")" "1 0xaaaa "
+# remember_channel (2026-12-13): an id the CLI named in an "outcome unknown" answer stays in
+# the list, once, even when the chain does not hold it yet
+printf '0xaaaa\n' > "$CHANNELS"
+remember_channel 0xaaaa; remember_channel 0xcccc; remember_channel 0xcccc
+check "remember_channel keeps each id once" "$(tr '\n' ' ' < "$CHANNELS")" "0xaaaa 0xcccc "
+# spend_one on an "outcome unknown" answer (2026-12-13): the CLI, the wait and the chain read
+# are replaced inside a subshell. When the chain does not hold the channel the same miner is
+# asked three times; when the chain holds it or cannot tell, spend_one stops with 2 at once.
+unknown_answer='{"ok":false,"code":"SESSION_FAILED","message":"offer open outcome unknown; reconcile this channel at finality before retrying (channel 0xdddd)","channel":"0xdddd","recovery":"inspect finalized channel and terminal events before retrying"}'
+spend_one_fake() { local calls; calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; powershell() { echo x >> "$calls"; echo "$unknown_answer"; }; log() { :; }; sleep() { :; }; spend_one 1.3 5HHA https://m23.flopmesh.com qwen/qwen3-14b offer; echo "rc=$? calls=$(tr -d ' ' < <(wc -l < "$calls"))"; rm -f "$calls"; }
+check "spend_one asks the same miner three times when the channel is not on chain" "$( ( channel_on_chain() { return 1; }; spend_one_fake ) | tr '\n' ' ')" "rc=1 calls=3 "
+check "spend_one stops at once when the chain cannot tell" "$( ( channel_on_chain() { return 2; }; spend_one_fake ) | tr '\n' ' ')" "rc=2 calls=1 "
+check "spend_one stops at once when the channel is on chain" "$( ( channel_on_chain() { return 0; }; spend_one_fake ) | tr '\n' ' ')" "rc=2 calls=1 "
+printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
 rm -f "$CHANNELS"
 unresolved_channels; check "unresolved_channels passes without a list" "$?" "0"
 check "live_channels reads an open channel" "$(printf '%s\n' 'head 1' 'channel 0xaaaa {"state":{"open":null},"escrow":"1"}' | live_channels | tr '\n' ' ')" "0xaaaa 1 "

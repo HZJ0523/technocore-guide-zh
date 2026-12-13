@@ -94,6 +94,21 @@
 - **通道速率是矿工运营方设的,一夜之间降了**:链上 `computeChannel.minerCapacityReservationRate(miner)`(SDK `capacity-reservation.js` 的 `reservationRateForSessions`:`floor(cap / sessions)`)就是每条通道预留的速率,也是通道的结算额度速率。`miner_capacity.js` 12-12 21:59 UTC → 12-13 06:08 UTC:m57 20,605 → **6,868**(cap 164,844,已预留 89,284,16 条活通道),m58 20,977 → **6,992**(cap 167,818,已预留 76,912,12 条),m29 14,972 → **3,743**(cap 74,862,已预留 52,402,14 条);三个都 `fits: true`。把 `https://flopmesh.com/api/miners` 的 62 台一次读完(答了 33 台,`execFileSync` 超时前):最高 m60 7,207、m61 7,196、m58 / m59 6,992、m57 6,868、m62 6,183,其余约 3,800(cap ÷ 20);32 台 `fits: true`。
 - **T3 第三次能结算多少**:`settleAllowed` 最多再等 `turnTimeoutSeconds`(600 秒,约 290 个块),额度 = 通道速率 × 已过块数。速率 7,000 时几分钟的会话加等待约 350–380 个块 → 约 2.5–2.7M G_n;第一次那种 3.06M 的会话按现在的速率结算不了(12-12 晚 20,605 时约 8M,够)。一个结算成的会话最多约 +0.05 voucher(估计,还没有成功样本),和 2 倍乘数下的手续费(约 0.05)差不多。
 - **守护进程改一行**:`fit_candidates` 的排序从"速率 ≥ 15,000 的排前面"改成按速率从高到低(`rows.sort(key=…, reverse=True)`,等速率保持原顺序;读不到速率的排最后)— 速率都降到 7,000 以下之后 15,000 那条线不起作用。自测加两条(15,000 以下也按速率排;等速率保持原顺序),51 → 53 ALL OK。`claim_room '{}'` 那条自测会往 stderr 打一段 Python traceback,是原有的(故意不给余额)。06:11 UTC 停守护进程(`start_agent_daemon.ps1 -Stop`:stopped 2 processes),改完 06:13:01 UTC 重启(日志 pid 38631)。
+- **那 8 次"没到链上"的原因(06:20 UTC,只读探针:8 次新连接各读 finalized 头、它的时间戳、best 头,并调用 SDK 自己的 `assertFinalizedHeadFresh`)**:
+
+  | 连接 | finalized 块 | best 块 | 差 | finalized 头的年龄 | SDK 的判定 |
+  |---|---|---|---|---|---|
+  | 1 | 1,342,799 | 1,342,996 | 197 | 2,777.9 s | 拒签 |
+  | 2 | 1,344,198 | 1,344,201 | 3 | 15.2 s | 通过 |
+  | 3 | 1,342,799 | 1,343,018 | 219 | 2,798.6 s | 拒签 |
+  | 4 | 1,342,799 | 1,343,027 | 228 | 2,809.7 s | 拒签 |
+  | 5 | 1,342,799 | 1,343,036 | 237 | 2,821.3 s | 拒签 |
+  | 6 | 1,344,217 | 1,344,222 | 5 | 10.0 s | 通过 |
+  | 7 | 1,344,223 | 1,344,228 | 5 | 10.7 s | 通过 |
+  | 8 | 1,344,231 | 1,344,235 | 4 | 13.2 s | 通过 |
+
+  `wss://testnet.flop.network` 把连接分给几个节点,其中至少一个卡在块 1,342,799(落后约 46 分钟,它的 best 头也在往前走,只是 finalized 不动)。SDK 签名前的检查(`flop-submitter.js`,`signMortal`):①`assertFinalizedHeadFresh` — finalized 块的时间戳距现在超过 `eraPeriod × babe.expectedBlockTime ÷ 4` = 64 × 1,000 毫秒 ÷ 4 = **16 秒**就拒(链上实际一个块约 2.1 秒,真正的四分之一纪元约 34 秒,SDK 的线比链上需要的更紧),原文 `the RPC node's finalized head is 2777.9 s old (limit 16 s, a quarter of the 64-block spend era); the node lags or this machine's clock is off. Refusing to sign a spend`;②`best − finalized ≥ 32` 拒(`finality lags too far behind the best block to sign a spend`)。交易的纪元是 64 个块的 mortal era,签名用 `system.accountNextIndex`。`direct-session.js` 第 123–130 行和第 162–167 行把 `openChannelWithOffer` / `forceOpen` 抛出的任何非 `FinalizedTransactionError` 都改写成 `… outcome unknown …`,`cause` 不进 CLI 的 JSON。守护进程日志里的 `gate wait … lag 255`(12-12 21:56 UTC)多半是同一件事(`channel_state.js` 的连接落在了卡住的节点上)。
+- **守护进程 `spend_one` 改了重试(自测 53 → 57 ALL OK)**:`outcome unknown` 且 60 秒后链上查不到该通道时,以前返回 1(换下一台矿工),现在同一个矿工换新连接再试,`tries` 用满 3 次才返回 1;链上有通道或读不到仍然立刻返回 2。记通道 id 的一行提成 `remember_channel`(行为不变:未知结果的通道 id 先进 `agent_channels.txt`,下一轮 `unresolved_channels` 先查链)。自测用假的 `powershell`、`sleep`、`log`、`channel_on_chain` 在子 shell 里跑 `spend_one` 的三个分支。
 - **公共 RPC 06:10 UTC**:`author_pendingExtrinsics` 657 笔(`openChannelWithProfiledOffer` 216、`registerSessionEvidence` 161、`timeout` 75、`settle` 56、`submitToplocEvidence` 43、`forceOpen` 26、`forceAck` 20、`forceBatch` 19),没有我方的 — 夜里那 8 笔提交没进过这个节点的池子。
 
 ## 2026-12-12(续)— T3 第二次没开成(`OfferNonceUsed`);容量预留会吃掉开通道手续费;乘数上限 50 → 5
