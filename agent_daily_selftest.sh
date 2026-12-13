@@ -114,6 +114,10 @@ m57.flopmesh.com|0.98|5HHB|https://m57.flopmesh.com|0x4f8f|offer'
 capread='{"miner":"5HHA","fits":true,"rate":"4657"}
 {"miner":"5HHB","fits":true,"rate":"20605"}'
 check "fit_candidates puts the larger channel rate first" "$(fit_candidates "$cands" "$capread" | cut -d'|' -f1 | tr '\n' ' ')" "m57.flopmesh.com m23.flopmesh.com "
+check "fit_candidates orders by rate below 15,000 too" "$(fit_candidates "$cands" '{"miner":"5HHA","fits":true,"rate":"3824"}
+{"miner":"5HHB","fits":true,"rate":"7207"}' | cut -d'|' -f1 | tr '\n' ' ')" "m57.flopmesh.com m23.flopmesh.com "
+check "fit_candidates keeps the list order between equal rates" "$(fit_candidates "$cands" '{"miner":"5HHA","fits":true,"rate":"3824"}
+{"miner":"5HHB","fits":true,"rate":"3824"}' | cut -d'|' -f1 | tr '\n' ' ')" "m23.flopmesh.com m57.flopmesh.com "
 check "fit_candidates drops a full miner" "$(fit_candidates "$cands" '{"miner":"5HHA","fits":true,"rate":"4657"}
 {"miner":"5HHB","fits":false,"reason":"fully_reserved"}')" "m23.flopmesh.com|1.18|5HHA|https://m23.flopmesh.com|0x4f8f|offer"
 check "fit_candidates says NONE when every miner is full" "$(fit_candidates "$cands" '{"miner":"5HHA","fits":false,"reason":"fully_reserved"}')" "NONE"

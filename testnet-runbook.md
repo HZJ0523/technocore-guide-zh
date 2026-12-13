@@ -73,6 +73,29 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-13 — 用户定 T3 先留着;夜里 8 次开通道都没到链上;一个块约 2.1 秒(更正)
+
+- **用户 12-13 06:04 UTC 回"先留着"**(对着我的建议:乘数 ≤ 2 倍再试一次,最多赔约 0.05;成功就每天跑两三个任务,再失败就关掉)。T3 第三次的条件写在 tasks.md 的 T3:乘数 ≤ 2、`miner_capacity.js` 读到 `fits: true` 的高通道速率矿工(m57 / m58 / m29)、`-AgentName t3-3`、跑之前停守护进程。
+- **夜里(12-12 21:58 → 12-13 06:05 UTC)乘数 34.9 → 3.39**:23:18 28.12、23:49 23.98、00:46 12.79、01:48 9.96、02:45 6.93、03:26 5.12、04:31 5.23、06:05 3.39。
+- **守护进程进到 5 倍以内后试了 11 次(5 次 offer、6 次 force),8 次提交了开通道都没到链上**:
+
+  | UTC | 路径 | 矿工 | CLI 的回答 |
+  |---|---|---|---|
+  | 03:37:16 | offer | `5HEW99y1…` | `offer open outcome unknown; reconcile this channel at finality before retrying`(通道 `0x9706710d…`) |
+  | 03:39:16 | offer | m23 | `session offer discovery HTTP 503; check that this indexer serves GET /api/session-offers` |
+  | 04:43:03 – 04:53:19 | force | 六个不同矿工 | 六次 `open submission outcome unknown; retain the original intent and reconcile before retrying`(通道 `0x6d079f89…`、`0x51fd6127…`、`0xd2c66098…`、`0xc4325e44…`、`0x44fafaaf…`、`0x44b85058…`) |
+  | 05:26:19 | offer | `5HEW99y1…` | `session offer discovery HTTP 503` |
+  | 05:27:07 | offer | `5CHv6gfh…` | `no live signed offer matches the miner, model, escrow and duration; verify the offer source or wait for fresh terms. No channel was submitted` |
+  | 05:58:53 | offer | `5HEW99y1…` | `offer open outcome unknown; …`(通道 `0x0abe7b06…`,进了 `agent_channels.txt`) |
+
+  06:05 UTC 核对:`channel_lookup.js` 对八个通道 id 都回 `not on chain`;钱包 free 17.281290965682103、nonce 39,和 12-12 21:52 UTC 一样 — **没花钱**。不是被链上拒绝(拒绝的交易会上链并扣手续费),多半是公共 RPC 在提交时断开;确切原因没查到。守护进程对 `outcome unknown` 的处理是对的:报了通道 id 的写进 `agent_channels.txt`,下一轮先问链上,不在链上就删掉 id 再试。
+- **更正:一个块约 2.1 秒**。12-12 20:06:27 UTC(块 1,325,664)→ 21:47:28 UTC(块 1,328,616):2,952 个块 / 6,061 秒 = 2.05 秒;12-13 06:04 UTC 两个块头(1,343,090 和 1,343,690)相距 600 个块 / 1,254 秒 = 2.09 秒;`babe.expectedBlockTime` 是 1,000 毫秒。12-12 写的"679 个块(约 40 分钟)""162 个块(约 10 分钟)"换算错了,应是约 23 分钟和约 6 分钟;`settleAllowed` 的规则不变。
+- **结算付多少(SDK 0.17.1 `long-session.js`)**:`retire` 里 `settleAllowed` 通过后走 `closeCooperative`,记 `settled = { minerPaid: claim.payable, burned: 0n, aggregateGn: claim.aggregateGn, cooperative: true }`;应付在 `transcript.js` 的 `forceSettlePayable`:`basePerTurn × turns + pricePerGn × aggregateGn`,超过 escrow 时下一回合直接拒(`TariffExceedsEscrowError`)。所以结算成的会话只付算力费(3.06M G_n 约 0.061),其余 escrow 退回;没结算成的走超时退款。两种情况的净损失都只是开通道和结算(或退款)两次手续费。
+- **通道速率是矿工运营方设的,一夜之间降了**:链上 `computeChannel.minerCapacityReservationRate(miner)`(SDK `capacity-reservation.js` 的 `reservationRateForSessions`:`floor(cap / sessions)`)就是每条通道预留的速率,也是通道的结算额度速率。`miner_capacity.js` 12-12 21:59 UTC → 12-13 06:08 UTC:m57 20,605 → **6,868**(cap 164,844,已预留 89,284,16 条活通道),m58 20,977 → **6,992**(cap 167,818,已预留 76,912,12 条),m29 14,972 → **3,743**(cap 74,862,已预留 52,402,14 条);三个都 `fits: true`。把 `https://flopmesh.com/api/miners` 的 62 台一次读完(答了 33 台,`execFileSync` 超时前):最高 m60 7,207、m61 7,196、m58 / m59 6,992、m57 6,868、m62 6,183,其余约 3,800(cap ÷ 20);32 台 `fits: true`。
+- **T3 第三次能结算多少**:`settleAllowed` 最多再等 `turnTimeoutSeconds`(600 秒,约 290 个块),额度 = 通道速率 × 已过块数。速率 7,000 时几分钟的会话加等待约 350–380 个块 → 约 2.5–2.7M G_n;第一次那种 3.06M 的会话按现在的速率结算不了(12-12 晚 20,605 时约 8M,够)。一个结算成的会话最多约 +0.05 voucher(估计,还没有成功样本),和 2 倍乘数下的手续费(约 0.05)差不多。
+- **守护进程改一行**:`fit_candidates` 的排序从"速率 ≥ 15,000 的排前面"改成按速率从高到低(`rows.sort(key=…, reverse=True)`,等速率保持原顺序;读不到速率的排最后)— 速率都降到 7,000 以下之后 15,000 那条线不起作用。自测加两条(15,000 以下也按速率排;等速率保持原顺序),51 → 53 ALL OK。`claim_room '{}'` 那条自测会往 stderr 打一段 Python traceback,是原有的(故意不给余额)。06:11 UTC 停守护进程(`start_agent_daemon.ps1 -Stop`:stopped 2 processes),改完 06:13:01 UTC 重启(日志 pid 38631)。
+- **公共 RPC 06:10 UTC**:`author_pendingExtrinsics` 657 笔(`openChannelWithProfiledOffer` 216、`registerSessionEvidence` 161、`timeout` 75、`settle` 56、`submitToplocEvidence` 43、`forceOpen` 26、`forceAck` 20、`forceBatch` 19),没有我方的 — 夜里那 8 笔提交没进过这个节点的池子。
+
 ## 2026-12-12(续)— T3 第二次没开成(`OfferNonceUsed`);容量预留会吃掉开通道手续费;乘数上限 50 → 5
 
 - **四笔被拒的开通道,共 1.9125 FLOP 手续费(20:06–21:52 UTC),钱包 19.193759 → 17.281291**:

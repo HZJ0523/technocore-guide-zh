@@ -298,6 +298,9 @@ pick_miners() { python -I "$ROOT/pick_miners.py" "$1" "$SKIP" 2>/dev/null; }
 # reservations filled its capacity. The channel rate is also what the chain credits work
 # against (G_n <= rate x blocks since the open), and the miners at about 4,500 timed out on
 # 33 to 48 percent of their sessions that day against 22 to 28 for those at 15,000 and more.
+# The order follows the rate itself and no fixed line: the operators lowered the rates overnight
+# (20,605 to 6,868 on m57 between 2026-12-12 21:59 and 2026-12-13 06:08 UTC), and a line at
+# 15,000 then ordered nobody.
 # Prints NONE when the read answered and no miner has room, and exits 3 when the read gave
 # no line for any miner (the RPC did not answer); with_capacity then keeps the list as it is.
 fit_candidates() { python -I -X utf8 -c "import json,sys
@@ -313,7 +316,7 @@ for line in sys.argv[2].splitlines():
         except Exception: pass
 if not answered: raise SystemExit(3)
 rows=[r for r in sys.argv[1].splitlines() if len(r.split('|'))>2 and r.split('|')[2] in fits]
-rows.sort(key=lambda r: rates.get(r.split('|')[2],0) < 15000)
+rows.sort(key=lambda r: rates.get(r.split('|')[2],0), reverse=True)
 # bytes, not print: a Windows text stream would end each line with a carriage return
 sys.stdout.buffer.write((('\n'.join(rows)) if rows else 'NONE').encode()+b'\n')" "$1" "$2"; }
 # with_capacity <candidates>: fit_candidates on what the chain holds at the finalized head
