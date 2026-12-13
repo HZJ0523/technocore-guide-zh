@@ -121,6 +121,15 @@ no_offer_answer='{"ok":false,"code":"SESSION_FAILED","message":"no live signed o
 check "spend_one asks again while the miner has no free offer" "$( ( spend_one_fake "$no_offer_answer" ) | tr '\n' ' ')" "rc=1 calls=3 "
 check "spend_one asks again when the offer listing was unreadable" "$( ( spend_one_fake '{"ok":false,"code":"SESSION_FAILED","message":"session offer discovery HTTP 503; check that this indexer serves GET /api/session-offers","channel":null,"recovery":"no channel reported"}' ) | tr '\n' ' ')" "rc=1 calls=3 "
 check "spend_one does not ask again after a refusal on chain" "$( ( spend_one_fake '{"ok":false,"code":"SESSION_FAILED","message":"computeChannel.OfferNonceUsed: This miner-scoped offer nonce was already accepted.","channel":null,"recovery":"no channel reported"}' ) | tr '\n' ' ')" "rc=1 calls=1 "
+# refused_24h (2026-12-13): both refusals on chain count, only those of the last day
+recent=$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ'); old=$(date -u -d '30 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": "computeChannel.OfferNonceUsed: This miner-scoped offer nonce was already accepted."}}\n' "$recent" > "$LOG"
+printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": "computeChannel.MinerCapacityFullyReserved: D-0542"}}\n' "$recent" >> "$LOG"
+printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": "no live signed offer matches the miner, model, escrow and duration"}}\n' "$recent" >> "$LOG"
+printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": "computeChannel.OfferNonceUsed: This miner-scoped offer nonce was already accepted."}}\n' "$old" >> "$LOG"
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$recent" >> "$LOG"
+check "refused_24h counts the refused opens of the last day only" "$(refused_24h)" "2"
+: > "$LOG"
 printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
 rm -f "$CHANNELS"
 unresolved_channels; check "unresolved_channels passes without a list" "$?" "0"

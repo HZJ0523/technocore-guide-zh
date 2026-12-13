@@ -93,6 +93,14 @@ MAX_FEES=2.6
 # opens were refused (three times MinerCapacityFullyReserved, once OfferNonceUsed) for 1.91
 # FLOP in fees, and not one session settled. At 5 a refused open costs about 0.06.
 MAX_MULTIPLIER=5
+# Opens the chain refused during the last 24 hours, each of them paid in full. At this many
+# the daemon opens nothing until the oldest one leaves the window (a refused_limit line,
+# then another look in thirty minutes). Eight cost about 0.4 FLOP at the ceiling of 5: on
+# 2026-12-13 06:47 and 06:48 UTC two opens through an offer were refused with
+# OfferNonceUsed in two minutes (0.0966 FLOP), because a miner's one free offer is taken
+# by another agent before this open lands; the three of 2026-12-12 20:06 to 21:47 UTC
+# were still inside the window, five in all.
+MAX_REFUSED=8
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -436,6 +444,22 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
   done
   return 1
 }
+# refused_24h: the opens of the last 24 hours that the chain refused, from the log. Both
+# refusals reach the chain and cost the whole fee: MinerCapacityFullyReserved and
+# OfferNonceUsed. An unreadable log counts as none.
+refused_24h() { python -I -X utf8 -c "import datetime,json,sys
+since=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=24)).strftime('%Y-%m-%dT%H:%M:%SZ')
+n=0
+try:
+    for line in open(sys.argv[1],encoding='utf-8',errors='replace'):
+        try: d=json.loads(line)
+        except Exception: continue
+        if d.get('step')!='spend' or d.get('result')!='failed' or d.get('ts','')<since: continue
+        answer=d.get('answer')
+        message=str(answer.get('message','')) if isinstance(answer,dict) else ''
+        if 'OfferNonceUsed' in message or 'MinerCapacityFullyReserved' in message: n+=1
+except OSError: pass
+print(n)" "$LOG" 2>/dev/null || echo 0; }
 # plan_session: sizes the next session from the balance on chain and fills ESCROW and
 # CANDIDATES. A session takes min(room, MAX_ESCROW), where room is what the balance can
 # carry once the fees of the open and of a recovery are held back (fee_room); anything
@@ -495,6 +519,13 @@ do_spend() {
       # (fee_high or multiplier_high) was written by plan_session.
       4) return 4 ;;
     esac
+    # A refused open has been paid in full. After MAX_REFUSED of them in 24 hours nothing
+    # is opened until the oldest one leaves the window.
+    local refused; refused=$(refused_24h)
+    if [ "${refused:-0}" -ge "$MAX_REFUSED" ]; then
+      log "{\"step\":\"spend\",\"result\":\"refused_limit\",\"refused_24h\":\"$refused\"}"
+      return 1
+    fi
     rc=1
     for cand in $CANDIDATES; do
       IFS='|' read -r name min miner endpoint model via <<< "$cand"
