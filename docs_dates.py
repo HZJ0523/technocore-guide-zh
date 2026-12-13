@@ -6,7 +6,14 @@
 #   python -I docs_dates.py --update  also store the dates read now in docs-dates.txt
 #
 # Prints "unchanged (N pages)" when nothing differs.
+# Since 2026-12-13 the text counts too, and each line of docs-dates.txt is "url date hash":
+# the hash is of the page's text (scripts and styles removed, tags removed, whitespace
+# collapsed), and a page whose hash differs is printed as "text changed" even when its date
+# did not move. On 2026-12-13 two pages carried a new miner installer and still said
+# "Last updated 2026-11-24", so the dates alone answered "unchanged (43 pages)". A line
+# stored before that day has no hash and is compared by its date only until --update.
 import concurrent.futures
+import hashlib
 import html
 import re
 import sys
@@ -23,11 +30,12 @@ def fetch(url: str) -> str:
         return response.read().decode("utf-8", "ignore")
 
 
-def page_date(url: str) -> tuple[str, str]:
-    text = re.sub(r"<[^>]+>", " ", fetch(url))
-    text = html.unescape(re.sub(r"\s+", " ", text))
+def page_date(url: str) -> tuple[str, str, str]:
+    markup = fetch(url)
+    body = re.sub(r"<script.*?</script>|<style.*?</style>", " ", markup, flags=re.S)
+    text = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)))
     found = re.search(r"Last updated (\d{4}-\d{2}-\d{2})", text)
-    return url, found.group(1) if found else "?"
+    return url, found.group(1) if found else "?", hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
 def main() -> None:
@@ -38,21 +46,30 @@ def main() -> None:
             if "/docs/" in match
         }
     )
-    old: dict[str, str] = {}
+    old: dict[str, list[str]] = {}
     if BASELINE.exists():
-        old = dict(line.split(" ", 1) for line in BASELINE.read_text(encoding="utf-8").splitlines() if " " in line)
+        old = {parts[0]: parts[1:] for parts in (line.split() for line in BASELINE.read_text(encoding="utf-8").splitlines()) if len(parts) >= 2}
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        now = dict(pool.map(page_date, pages))
+        now = {url: (date, digest) for url, date, digest in pool.map(page_date, pages)}
 
-    changed = [f"{page} {old[page]} -> {now[page]}" for page in pages if page in old and old[page] != now[page]]
-    added = [f"{page} new, {now[page]}" for page in pages if page not in old]
-    removed = [f"{page} removed, was {old[page]}" for page in old if page not in now]
-    for line in changed + added + removed:
+    def difference(page: str) -> str | None:
+        date, digest = now[page]
+        before = old.get(page)
+        if before is None:
+            return f"{page} new, {date}"
+        old_date, old_digest = before[0], before[1] if len(before) > 1 else digest
+        if old_date != date:
+            return f"{page} {old_date} -> {date}" + (" text changed" if digest != old_digest else "")
+        return f"{page} text changed ({old_digest} -> {digest})" if digest != old_digest else None
+
+    lines = [found for found in (difference(page) for page in pages) if found]
+    lines += [f"{page} removed, was {old[page][0]}" for page in old if page not in now]
+    for line in lines:
         print(line)
-    if not (changed or added or removed):
+    if not lines:
         print(f"unchanged ({len(pages)} pages)")
     if "--update" in sys.argv:
-        BASELINE.write_text("".join(f"{page} {now[page]}\n" for page in pages), encoding="utf-8", newline="\n")
+        BASELINE.write_text("".join(f"{page} {now[page][0]} {now[page][1]}\n" for page in pages), encoding="utf-8", newline="\n")
 
 
 main()
