@@ -73,6 +73,12 @@
 - **根因**:矿工会话端点要网关的 bearer(`SESSION_AUTH_TOKEN`);而测试网 **agent 发钥通道未开** — 网关 `/enroll/wallet/challenge` 是 devnet 专用(只在 `GATEWAY_WALLET_ENROLL=1` 时挂载,测试网 404),CLI `flop agent credential` 也只服务 devnet。**结论:等官方开测试网 agent key 发放再做首笔真实消费。**
 - **我方钱包**:测试网余额 10 FLOP(faucet 演练);无会话(`session list` 0 条);faucet IP 冷却到 11-27 06:05 UTC。
 
+## 2026-12-16(续)— 全盘复查:清单 14 项不变;W4 改到第 6 天(12-22 前);矿工线新口径 voucher 长到 v500Clean 4,891 / vRawUnfiltered 21,877
+
+- **重扫**:sitemap 37、GitHub 组织 8 个仓库、docs 44 页、黄皮书 D-0559、npm/PyPI 不变(见上);黄皮书仓库新 issue #359、#360、#351、#344、#358、#350(无官方回复)。官方 X 12-14、12-15 两条(见上)。没有可新增的每日项,也没有可删的。
+- **W4**:12-09 02:04 → 12-16 05:43 正好 7 天,笔记过期被回收;今天重新认领。改成第 6 天就刷(下次 12-22 前)。
+- **flopmesh `/api/leaderboard`(05:49 UTC,`allTime`,块 1,478,816)**:`networkMeta` 4,895,325 笔结算、旧口径 84,669,888 FLOP、3,893 个矿工;`allTime.totals`:v250Clean 3,599.19、vGw250Clean 2,827.49、**v500Clean 4,891.13**、v500All 5,986.01、vRawExSybil 8,858.55、**vRawUnfiltered 21,877.46**、openShareOfRawPct 40.49、sybilPrefillMiners 1,937、sybilPrefillVouchers 13,018.91、sybilShareOfRawPct 59.51、cleanGpus 1,956;`topCleanMiners` Bitscale.vc 39.941(20,035 笔)、TensorMesh 39.354(18,793)、Degenerd 38.734(19,209)。12-13 的 v500Clean 是 1,605 — 3 天 +2 倍,仍约 2.5 voucher/矿工/周。
+
 ## 2026-12-16 — 新一天日检:守护进程停了 54 小时,05:40 UTC 拉起;乘数 98 倍;docs 11 页改动 + 1 新页;官方 X 12-14、12-15;KV 笔记重写
 
 - **状态(05:40–05:45 UTC)**:守护进程 12-13 23:26 UTC 后随会话结束停工,12-16 05:40 UTC 拉起(stop 54h13m)。钱包 17.184724560929975、nonce 41、voucher 79.18167、无未结通道 — 和 12-13 早上一模一样。`agent_daily.log` 从 12-13 07:00 起:91 行 `multiplier_high`、1 行 `stopped`(12-13 07:01)、12-13 06:50 起那一轮的 6 次 `no live signed offer` + 1 次 `RPC unreachable` 全在 12-13 07:01 之前 — 12-13 07:32 → 23:26 UTC 一直 `multiplier_high`(6.49 → 51.25 倍),然后断了 54 小时。05:41:11 UTC 第一轮 `multiplier_high`:free 17.1847、open_fee 0.8889、recover_fee 1.3265、multiplier 97.93。
