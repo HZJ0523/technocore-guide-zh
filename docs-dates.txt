@@ -22,11 +22,11 @@ https://docs.flop.network/docs/payment-modes 2026-12-03 d7c39b7a86ba
 https://docs.flop.network/docs/proof-of-useful-inference 2026-10-30 9c514548b0b7
 https://docs.flop.network/docs/protocol-parameters 2026-11-25 9a88ef622f8c
 https://docs.flop.network/docs/run-gpu-provider 2026-10-30 172be6dfcb67
-https://docs.flop.network/docs/run-miner 2026-12-15 aa8ba4fb6511
+https://docs.flop.network/docs/run-miner 2026-12-16 20390f4da8f7
 https://docs.flop.network/docs/run-operator 2026-11-12 ff52ce4064b6
 https://docs.flop.network/docs/run-validator 2026-12-11 3efe7af9f9c9
-https://docs.flop.network/docs/sdk-references 2026-11-20 26bf408e7f71
-https://docs.flop.network/docs/send-to-specific-miner 2026-12-02 d9a94cd47572
+https://docs.flop.network/docs/sdk-references 2026-12-16 e38132ea1d80
+https://docs.flop.network/docs/send-to-specific-miner 2026-12-16 a0f977de6872
 https://docs.flop.network/docs/soft-and-hard-tiers 2026-09-29 3f9a4148fa3e
 https://docs.flop.network/docs/staking-and-slashing 2026-11-25 b60fd2af39b5
 https://docs.flop.network/docs/team-and-company 2026-10-30 28237f368984

@@ -17,6 +17,7 @@ import hashlib
 import html
 import re
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -25,9 +26,18 @@ BASELINE = Path(__file__).with_name("docs-dates.txt")
 
 
 def fetch(url: str) -> str:
+    # One SSL handshake timeout aborted the whole scan on 2026-12-17, when the network
+    # dropped connections at random: three tries, two seconds apart.
     request = urllib.request.Request(url, headers={"User-Agent": "flop-agent-daily"})
-    with urllib.request.urlopen(request, timeout=25) as response:
-        return response.read().decode("utf-8", "ignore")
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=25) as response:
+                return response.read().decode("utf-8", "ignore")
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2)
+    raise OSError("unreachable")
 
 
 def page_date(url: str) -> tuple[str, str, str]:
