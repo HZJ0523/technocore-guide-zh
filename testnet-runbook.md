@@ -86,6 +86,15 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-17(续)— 全盘复查:清单 14 项不变;flopnetworknews.com 离线(402);新面 gridnode-ops.net;黄皮书 #362;WSL CLI 已升 0.12.2
+
+- **重扫**:sitemap 37、GitHub 组织 8 仓库、docs 44 页、黄皮书 D-0559、npm cli 0.12.2 / sdk 0.17.2 / client 0.3.0 / contracts 0.2.0 / pi 0.3.9、PyPI 0.7.2、tryflop 0.2.2、releases.json `0059fb67b0ce`(17 模型;cli 镜像 0.1.650、worker 0.1.712、vllm 0.1.603)、网关 9 个模型(含 `qwen/qwen3.8-27b`,12-13 时不在)、ecosystem-pulse 200;faucet `open`、funded true、排队 97、refill 池已用 16.5M / 剩 33.49M。
+- **flopmesh(06:05 UTC,块 1,524,669)**:agent 供应 113,489,498.13 / 1,480,697 户,矿工推理腿 96,466,073.41 / 4,624 户,区块奖励腿 0,累计结算 5,525,117 笔、100,109,547.82 FLOP;leaderboard `allTime`:v500Clean 5,993(12-16 4,891)、vRawExSybil 11,104.6、vRawUnfiltered 24,227.31,top TensorMesh 50.6、Bitscale.vc 48.4。M5 仍触发式。
+- **黄皮书 #362**(12-17 04:57 UTC,未回):`drop_capacity_reservation(channel_id)` 让矿工把 Open 通道的 allowance 归零、通道仍 Open;spec 没有 agent 提前关的路径,`timeout` 要等满 `max_duration`(仍是 full refund);实测 #3580 case #44:块 1,320,698 drop,SDK 拒合作结算,agent 等满 1,200 块,timeout 费约 0.81 + 开通道 0.47。和我方"会话失败 → 到期后手动 timeout"的原路一致。
+- **S5(05:57 UTC)**:`sv` 0 条新回复。#3910 社区回复 rustemar:传 spec 1014057 仍报 `Unsupported runtime spec version undefined`,先 `ApiPromise.create` 再 `FlopClient.fromApiReadOnly(api)` 能读。#3898 社区数据点:新公式下 voucher 跟真实算力走,建议最小 escrow、32B、满 token、每次唯一长提示词;TBSHone 问官方 `G_n × 2e-8` 是否有意。我方脚本已经是长提示词 + 优先大模型,不改。
+- **S6**:12-16/17 无新官方帖;`flopnetworknews.com` HTTP 402 `DEPLOYMENT_DISABLED`(站点离线)。**W3 新面**:`gridnode-ops.net`(社区 1014057 voucher / FLOP 规划器、G_n 排行榜,HTTP 200,只记录)。
+- **T3**:WSL 的 CLI 后台 `npm install -g @flop-labs/cli@0.12.2` 完成(exit 0,`flop --version` 0.12.2,认 1014057)。条件不变:乘数 ≤ 2,现在 11.4。
+
 ## 2026-12-16(续)— 全盘复查:清单 14 项不变;W4 改到第 6 天(12-22 前);矿工线新口径 voucher 长到 v500Clean 4,891 / vRawUnfiltered 21,877
 
 - **重扫**:sitemap 37、GitHub 组织 8 个仓库、docs 44 页、黄皮书 D-0559、npm/PyPI 不变(见上);黄皮书仓库新 issue #359、#360、#351、#344、#358、#350(无官方回复)。官方 X 12-14、12-15 两条(见上)。没有可新增的每日项,也没有可删的。
