@@ -86,6 +86,22 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-18 — 乘数封顶 100;docs 的 voucher 规则页;官方 X 12-17 帖;CLI 0.12.3;守护进程四处改动(领水卡着时先开大额、5–20 倍每天一笔、过期通道自己 timeout)
+
+- **状态**:守护进程 12-17 09:42 → 12-18 14:58 UTC 停了 29h16m(会话结束),已拉起;钱包 16.997310891639778、nonce 43、voucher 79.18167、无未结通道;乘数 100 倍(封顶);自 12-11 07:50 UTC 领到 19 FLOP 起 7 天没有结算。faucet 规则没变(`grantFlop` 5、`rolling24HourCapFlop` 100、`refillFlop` 10、`refillSpendMultiplier` 2、`minimumRefillSpendFlop` 0.425);排队 118。
+- **乘数的日内规律**:只读探针按 20 分钟一步读链上 `transactionPayment.nextFeeMultiplier`(`api.rpc.chain.getBlockHash(n)` → `api.at(hash)` → `query.transactionPayment.nextFeeMultiplier()`;探针的坑:`new WsProvider(url, false, timeout)` 不会自己连接,进程什么都不做就退出 — 用 `new WsProvider(url)`;公共 RPC 会中途断开,749 个采样只读通 135 个)。结果:12-17 00:00–03:50 UTC **1.4–2.4 倍** → 09:00 UTC 96–98 → 19:00 UTC 19–21;12-18 00:00 18–21 → 03:00 36–55 → 05:00 UTC 起约 100。**低点在 21:00–04:00 UTC(北京时间 05:00–12:00)**;低于 5 倍只有 12-13、12-17 两天。
+- **规则口径**:官方 docs `testnet-vouchers`(12-17)— tariff = `0.00000002 FLOP × verified G_n`,agent = min(结算金额, tariff),矿工 = min(净收入, tariff);主网上 agent voucher 每 3 FLOP 推理消费解锁 1 FLOP,矿工 voucher 认领时 25% 可用;"Testnet FLOP itself has no value and does not convert";"Vouchers minted earlier are unchanged"。官方 X 12-17(`x.com/flop_labs/status/2133513533510037603`):开放 voucher 交易前会把早期 voucher 按公式对齐;Next 里有 block reward vouchers。`session run` 的合作结算付整笔 escrow(docs `send-to-specific-miner`;#3935:0.42 → `minerPaid` 0.357),faucet 的续领门槛只认上一笔领水之后的 `minerPaid`、按 85% 算、多笔累加。
+- **守护进程**(`agent_daily.sh`,自测 61 → 91 ALL OK):
+  - `refill_blocked`:上一笔领水之后日志里没有 `settled` 行。卡着时 `plan_session` 先按 `MAX_ESCROW`(9.99,force)找矿工,没有再退回 `PREFERRED_ESCROW`(1.3);不卡时相反。
+  - `FALLBACK_MULTIPLIER=20`:乘数在 5–20 倍之间、领水卡着、24 小时内没有 `fallback_try` → 开一笔大额会话;`do_spend` 只问第一家矿工。
+  - `recover_expired` + `RECOVER_MARGIN=60`:`agent_channels.txt` 里链上仍 `open`、`lockedComputeConsumed` 为 0、头块比 `openedAt + sla.maxDuration` 多至少 60 个块的通道,乘数 ≤ 5 时发 `channel_recover.ps1 -Call timeout`;id 先写进 `agent_recovered.txt`(每个通道只发一次);`unresolved_channels` 发完等 30 秒重读链上。日志行:`recover`(带 `answer` 里白名单字段 `ok` / `code` / `at` / `txHash` / `message`)。
+  - `refused_24h` 也数"矿工没服务、CLI 已退款"(`answer.diagnostics.recovery.outcome == confirmed`)的失败。
+  - `pick_miners.py` 跳过 `qwen/qwen3-32b-fp8`(slug 和注册表哈希 `0x68ea6d37…`;`max_model_len` 16,384)。
+- **CLI 0.12.3**(npm 12-18 05:52 UTC;sha1 `472a15532c6f6822744de867524ff51ab5b7b0a2`):本地 `E:\flop\cli` 和 WSL 都升了。`session run` 的普通路径和 0.12.2 一样(SDK 0.17.2 没有 `quoteDirectSession` / `onOpeningQuote`,#3974),`--quote` 不要用。升级办法:删 `cli/node_modules/@flop-labs/cli`,把 tarball 的 `package/` 拷过去,`node …/dist/cli.js --version` 核对。
+- **docs**:44 → 45 页(新页 `testnet-vouchers`);`official-links`(faucet 一段、TechnoCore 房间 `flop-testnet-faucet`)、`payment-modes`(capped agent key:`flop agent-key create … --pay agent-key` — 会新建一个托管账户,我方不用)、`send-to-specific-miner`(`--quote`、`payout_meets_refill_minimum`)等 8 页变了。
+- **社区**:网络 #3949(12-16 起结算 / DA 退化,64% 的 DA provider 回 429)、#3974、#3935、#3981、#3953(领到 +60 的账户)、#3960(`LongSession.close()` 留下可结算的孤儿通道 — T3 相关)。`sv` 只回验证者和矿工 cap。
+- **今天的候选**(`pick_miners.py 9.99`):edge-53.f.tensormesh.app(14B)、m6 / m2.flopminer.org(8B)、flopm3.duckdns.org(4B)、miner.anguschen.org(4B)、2pale-tin-avocet.boarders.com.br(14B),都没公布最低 escrow;七台端点的 `/session/info` 都回 401(在线)。1.3 的只有 m40、m48(offer)。
+
 ## 2026-12-17(续)— 全盘复查:清单 14 项不变;flopnetworknews.com 离线(402);新面 gridnode-ops.net;黄皮书 #362;WSL CLI 已升 0.12.2
 
 - **重扫**:sitemap 37、GitHub 组织 8 仓库、docs 44 页、黄皮书 D-0559、npm cli 0.12.2 / sdk 0.17.2 / client 0.3.0 / contracts 0.2.0 / pi 0.3.9、PyPI 0.7.2、tryflop 0.2.2、releases.json `0059fb67b0ce`(17 模型;cli 镜像 0.1.650、worker 0.1.712、vllm 0.1.603)、网关 9 个模型(含 `qwen/qwen3.8-27b`,12-13 时不在)、ecosystem-pulse 200;faucet `open`、funded true、排队 97、refill 池已用 16.5M / 剩 33.49M。

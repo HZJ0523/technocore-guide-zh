@@ -80,6 +80,7 @@ check "claim_step reads address_cooldown as the grant" "$CLAIM_RC $(pending_nonc
 # runtime 1014049 and the CLI has no override, and the daemon stops lower still because a
 # refused open costs its fee, so such a reading waits like a fee that leaves no room, while
 # 4.5x plans the preferred size and a reading without a multiplier is no read
+rm -f "$GRANTED"
 state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":51.37275145631084}'; }
 pick_miners() { echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer"; }
 plan_session >/dev/null
@@ -91,8 +92,72 @@ check "plan_session plans a session under the fee ceiling" "$? $ESCROW" "0 1.299
 state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682}'; }
 plan_session >/dev/null
 check "plan_session treats a reading without a multiplier as no read" "$?" "2"
+# Which size comes first, and the one session a day above the ceiling (2026-12-18). The
+# grant is two hours old: a session settled since then unblocks the refill, one settled
+# before it does not.
+an_hour_ago=$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ'); three_hours_ago=$(date -u -d '3 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
+: > "$LOG"
+check "refill_blocked without a settlement since the grant" "$(refill_blocked; echo $?)" "0"
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$three_hours_ago" > "$LOG"
+check "refill_blocked after a settlement older than the grant" "$(refill_blocked; echo $?)" "0"
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" > "$LOG"
+check "refill_blocked passes after a settlement since the grant" "$(refill_blocked; echo $?)" "1"
+rm -f "$GRANTED"
+check "refill_blocked passes without the time of the grant" "$(refill_blocked; echo $?)" "1"
+printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
+pick_miners() { case "$1" in 9.989999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
+state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.0458,"recoverFee":0.0682,"mult":4.5}'; }
+: > "$LOG"; plan_session >/dev/null
+check "plan_session plans the large size first while the grant is blocked" "$? $ESCROW $FALLBACK" "0 9.989999 "
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" > "$LOG"; plan_session >/dev/null
+check "plan_session plans the small size first once a session settled" "$? $ESCROW" "0 1.299999"
+pick_miners() { case "$1" in 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
+: > "$LOG"; plan_session >/dev/null
+check "plan_session falls back to the small size when no miner takes the large one" "$? $ESCROW" "0 1.299999"
+# at 17x the one session a day is planned while the grant is blocked, as the large size or
+# not at all, and not any more once it was tried, after a settlement, or above
+# FALLBACK_MULTIPLIER
+state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.15,"recoverFee":0.23,"mult":17}'; }
+plan_session >/dev/null
+check "plan_session takes the small size for nothing at 17x" "$? $ESCROW" "3 9.989999"
+pick_miners() { case "$1" in 9.989999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
+plan_session >/dev/null
+check "plan_session plans the one session a day at 17x" "$? $ESCROW $FALLBACK" "0 9.989999 1"
+check "fallback_used before any try" "$(fallback_used)" "0"
+printf '{"ts": "%s", "step": "spend", "result": "fallback_try", "escrow": "9.989999"}\n' "$an_hour_ago" > "$LOG"
+check "fallback_used counts a try of the last day" "$(fallback_used)" "1"
+plan_session >/dev/null
+check "plan_session waits at 17x once the session a day was tried" "$? $ESCROW" "4 "
+printf '{"ts": "%s", "step": "spend", "result": "fallback_try"}\n' "$(date -u -d '30 hours ago' '+%Y-%m-%dT%H:%M:%SZ')" > "$LOG"
+check "fallback_used leaves an old try out" "$(fallback_used)" "0"
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" > "$LOG"
+plan_session >/dev/null
+check "plan_session waits at 17x after a settlement since the grant" "$? $ESCROW" "4 "
+: > "$LOG"
+state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":25}'; }
+plan_session >/dev/null
+check "plan_session waits above FALLBACK_MULTIPLIER" "$? $ESCROW" "4 "
+rm -f "$GRANTED"; : > "$LOG"
+# do_spend asks one miner for the session a day above the fee ceiling, and the next miner
+# for any other session (the planner and the spend are replaced in subshells)
+do_spend_fake() {
+  calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; : > "$LOG"
+  local want=$1
+  plan_session() { ESCROW=9.989999; CANDIDATES='edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force
+m6.flopminer.org|9.00|5GnV|https://m6.flopminer.org|qwen/qwen3-8b|force'; FREE=10; FALLBACK=$want; return 0; }
+  spend_one() { echo "$2" >> "$calls"; return 1; }
+  do_spend; local rc=$?
+  echo "rc=$rc miners=$(tr '\n' ' ' < "$calls")tries=$(grep -c fallback_try "$LOG")"
+  rm -f "$calls"
+}
+check "do_spend asks one miner for the session a day" "$( do_spend_fake 1 )" "rc=1 miners=5GbT tries=1"
+check "do_spend asks the next miner for any other session" "$( do_spend_fake '' )" "rc=1 miners=5GbT 5GnV tries=0"
 # unresolved_channels on a faked chain read (2026-12-12): a channel the RPC did not describe
 # is not known to be closed, a closed one is forgotten, an open one is kept and stops spending
+# (the timeout of an expired channel is a no-op in these three and is tested on its own below)
+real_recover=$(declare -f expired_channel recover_expired)
+recover_expired() { return 1; }
 CHANNELS=$(mktemp -u /tmp/agent_selftest_channels.XXXXXX)
 printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
 describe_channels() { printf '0xbbbb\n1\n'; }
@@ -129,12 +194,75 @@ printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": 
 printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": "computeChannel.OfferNonceUsed: This miner-scoped offer nonce was already accepted."}}\n' "$old" >> "$LOG"
 printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$recent" >> "$LOG"
 check "refused_24h counts the refused opens of the last day only" "$(refused_24h)" "2"
+# a channel the miner never served and the CLI recovered cost both fees as well (2026-12-18)
+printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": "direct session failed", "diagnostics": {"recovery": {"outcome": "confirmed"}}}}\n' "$recent" >> "$LOG"
+printf '{"ts": "%s", "step": "spend", "result": "failed", "answer": {"message": "open submission outcome unknown", "diagnostics": {"recovery": {"outcome": "unknown"}}}}\n' "$recent" >> "$LOG"
+check "refused_24h counts a recovered session the miner never served" "$(refused_24h)" "3"
 : > "$LOG"
 printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
 rm -f "$CHANNELS"
 unresolved_channels; check "unresolved_channels passes without a list" "$?" "0"
 check "live_channels reads an open channel" "$(printf '%s\n' 'head 1' 'channel 0xaaaa {"state":{"open":null},"escrow":"1"}' | live_channels | tr '\n' ' ')" "0xaaaa 1 "
 check "live_channels reads a closed and a missing channel" "$(printf '%s\n' 'channel 0xaaaa {"state":{"closed":null}}' 'channel 0xbbbb not on chain' | live_channels | tr '\n' ' ')" " 2 "
+# expired_channel (2026-12-18): only a channel that is open, has no work locked and is at
+# least RECOVER_MARGIN blocks past the end of its lifetime names its last block. The chain
+# read is replaced in a subshell.
+expired_fake() { ( eval "$real_recover"; node() { printf '%s\n' "$LOOK"; }; expired_channel 0xaaaa ); }
+open_channel='channel 0xaaaa {"openedAt":1586700,"sla":{"maxTurns":1024,"maxDuration":1200},"state":{"open":null},"lockedComputeConsumed":0}'
+LOOK="head 1588000
+$open_channel"; check "expired_channel names the last block of an expired open channel" "$(expired_fake)" "1587900"
+LOOK="head 1587930
+$open_channel"; check "expired_channel waits for the margin past the deadline" "$(expired_fake)" ""
+LOOK="head 1587960
+$open_channel"; check "expired_channel passes at the margin" "$(expired_fake)" "1587900"
+LOOK="head 1588000
+channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\"closed\":null},\"lockedComputeConsumed\":0}"
+check "expired_channel leaves a closed channel alone" "$(expired_fake)" ""
+LOOK="head 1588000
+channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\"pendingAck\":{\"deadline\":1586800}},\"lockedComputeConsumed\":7}"
+check "expired_channel leaves a channel with delivered work alone" "$(expired_fake)" ""
+LOOK='channel 0xaaaa not on chain'
+check "expired_channel reads nothing from a channel that is not on chain" "$(expired_fake)" ""
+# recover_expired (2026-12-18): a channel past its lifetime gets one timeout, and only while
+# the multiplier is within the ceiling; a timeout the chain refused is not repeated. The
+# chain read, the state read, the recovery call and the log are replaced in subshells, and
+# recover_expired runs twice on the same channel in each check.
+recover_fake() {
+  local calls a b; calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; : > "$calls.log"
+  eval "$real_recover"
+  RECOVERED=$(mktemp -u /tmp/agent_selftest_recovered.XXXXXX); : > "$RECOVERED"
+  node() { printf '%s\n' "$LOOK"; }
+  state() { echo "$ST"; }
+  powershell() { echo "$*" >> "$calls"; echo "$ANSWER"; }
+  log() { echo "$1" >> "$calls.log"; }
+  recover_expired 0xaaaa; a=$?
+  recover_expired 0xaaaa; b=$?
+  echo "rc=$a,$b calls=$(wc -l < "$calls") fee_high=$(grep -c fee_high "$calls.log") sent=$(grep -c '"ok": true' "$calls.log") remembered=$(wc -l < "$RECOVERED") timeout=$(grep -c -- '-Call timeout -ChannelId 0xaaaa' "$calls")"
+  rm -f "$calls" "$calls.log" "$RECOVERED"
+}
+LOOK="head 1588000
+$open_channel"
+out=$( ST='{"mult":100}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired sends nothing above the fee ceiling" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0"
+out=$( ST='{"mult":2.5}' ANSWER='{"ok":true,"call":"timeout","channel":"0xaaaa","at":"finalized","txHash":"0x11","events":[]}' ; recover_fake ); check "recover_expired times out an expired channel once" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1"
+out=$( ST='{"mult":2.5}' ANSWER='{"ok":false,"code":"REFUSED","message":"computeChannel.TooEarly"}'; recover_fake ); check "recover_expired does not repeat a refused timeout" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1"
+out=$( ST='{"mult":2.5}' ANSWER=''; recover_fake ); check "recover_expired logs a recovery that did not answer" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1"
+out=$( ST='{}' ANSWER='{"ok":true}'; recover_fake ); check "recover_expired sends nothing without a multiplier reading" "$out" "rc=1,1 calls=0 fee_high=0 sent=0 remembered=0 timeout=0"
+# the whole step: the timeout is sent, the chain is read again, and a channel it closed does
+# not stop the cycle
+out=$( eval "$real_recover"
+  calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"
+  reads=$(mktemp -u /tmp/agent_selftest_reads.XXXXXX); : > "$reads"
+  RECOVERED=$(mktemp -u /tmp/agent_selftest_recovered.XXXXXX)
+  printf '0xaaaa\n' > "$CHANNELS"
+  describe_channels() { if [ -s "$reads" ]; then printf '\n1\n'; else echo x > "$reads"; printf '0xaaaa\n1\n'; fi; }
+  node() { printf '%s\n' 'head 1588000' "$open_channel"; }
+  state() { echo '{"mult":2.5}'; }
+  powershell() { echo "$*" >> "$calls"; echo '{"ok":true,"txHash":"0x11"}'; }
+  log() { :; }; sleep() { :; }
+  unresolved_channels; rc=$?
+  echo "rc=$rc calls=$(wc -l < "$calls") $([ -f "$CHANNELS" ] && echo kept || echo removed) timeout=$(grep -c -- '-Call timeout -ChannelId 0xaaaa' "$calls")"
+  rm -f "$calls" "$reads" "$RECOVERED" )
+check "unresolved_channels times out an expired channel and goes on" "$out" "rc=0 calls=1 removed timeout=1"
 # fit_candidates on a faked capacity read (2026-12-12): a miner with the larger channel rate
 # comes first, a full miner is dropped, NONE means the read answered and nobody has room, and
 # no line at all means the RPC did not answer

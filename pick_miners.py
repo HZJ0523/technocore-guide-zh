@@ -65,6 +65,12 @@ MODEL_GN = {
     "qwen/qwen3-8b": 16, "qwen/qwen2.5-7b-instruct": 14, "qwen/qwen2.5-coder-7b-instruct": 14,
     "qwen/qwen3-4b": 8, "qwen/qwen3-1.7b": 3.4,
 }
+# Models whose context cannot hold the prompt agent_daily.sh sends (about 25k tokens plus
+# 4,096 of completion): the miner refuses such a request after the channel is open, and the
+# escrow waits for its refund (2026-12-12, a coding-agent session: "rendered chat leaves no
+# completion context"). qwen3-32b-fp8 serves 16,384 tokens, the other models of the index
+# 32,768 or more (gateway catalog, 2026-12-18). Named by slug and by registry hash.
+TOO_SHORT_CONTEXT = {"qwen/qwen3-32b-fp8", "0x68ea6d37ba07a5725bd9ec63053ea7b3cca2a224282b816b66fd43e73696bd8e"}
 
 
 def get(url: str, timeout: int) -> dict[str, Any]:
@@ -117,6 +123,10 @@ def pick(escrow: float, skip: set[str]) -> None:
         if not endpoint or ".ts.net" in endpoint or m["address"] in skip:
             continue
         term = terms.get(m["address"])
+        if ((term or {}).get("modelHash") or m.get("latestModel") or "") in TOO_SHORT_CONTEXT:
+            continue
+        if ((term or {}).get("model") or m.get("latestModel") or "") in TOO_SHORT_CONTEXT:
+            continue
         if term and not (term.get("ready") and not term.get("gasPaused")):
             continue
         # A miner that publishes offers only refuses a force-open: the channel opens on chain

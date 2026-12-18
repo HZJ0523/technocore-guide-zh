@@ -14,4 +14,5 @@ agent_daily.log
 agent_state.json
 agent_granted_at
 agent_channels.txt
+agent_recovered.txt
 agent_daily.lock
