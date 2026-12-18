@@ -14,7 +14,12 @@
 #   readings  the fee_high lines, with the first and the last
 #   lowest    the five readings with the smallest fees and the room each one left
 #   room      the readings that pass the gate, and when each run of them begins
-#   acted     grants, settlements and failed sessions logged in the period
+#   multiplier the multiplier_high lines (2026-12-18): how many, the lowest and when it
+#             was read, and the last. The multiplier has a daily low around 21:00 to
+#             04:00 UTC and sits at its 100x cap through the day, so this line says
+#             whether the daemon was running at the low and how low it got.
+#   acted     grants, settlements, failed sessions and the sessions opened above the
+#             fee ceiling (fallback_try, 2026-12-18) logged in the period
 #   off       gaps longer than 15 minutes that end in a start line (the daemon was not
 #             running), and the age of the last line; a gap that follows a grant is
 #             counted from the end of the claim cooldown, which the daemon sleeps through
@@ -34,16 +39,16 @@ PER_UNIT = 0.022974
 GAP_MINUTES = 15
 
 
-def constants() -> tuple[float, float, float, float]:
+def constants() -> tuple[float, float, float, float, float]:
     text = open(SCRIPT, encoding="utf-8").read()
     values = [float(re.search("^%s=([0-9.]+)" % name, text, re.M).group(1))  # type: ignore[union-attr]
-              for name in ("MIN_ESCROW", "MAX_FEES", "FEE_SAFETY", "CLAIM_COOLDOWN")]
-    return values[0], values[1], values[2], values[3]
+              for name in ("MIN_ESCROW", "MAX_FEES", "FEE_SAFETY", "CLAIM_COOLDOWN", "MAX_MULTIPLIER")]
+    return values[0], values[1], values[2], values[3], values[4]
 
 
 def main() -> None:
     hours = float(sys.argv[1]) if len(sys.argv) > 1 else 24.0
-    floor, ceiling, safety, cooldown = constants()
+    floor, ceiling, safety, cooldown, multiplier_ceiling = constants()
     full = floor + safety * ceiling
     now = datetime.datetime.now(datetime.timezone.utc)
     since = now - datetime.timedelta(hours=hours)
@@ -86,8 +91,13 @@ def main() -> None:
             previous = row
     else:
         print("readings none since %s UTC" % stamp(since))
+    highs = [row for row in period if row.get("result") == "multiplier_high" and isinstance(row.get("multiplier"), (int, float))]
+    if highs:
+        low = min(highs, key=lambda row: row["multiplier"])
+        print("multiplier %d readings, lowest %.1fx at %s UTC, last %.1fx at %s UTC (nothing is opened above %sx)" % (
+            len(highs), low["multiplier"], stamp(low["at"]), highs[-1]["multiplier"], stamp(highs[-1]["at"]), multiplier_ceiling))
     print("acted    " + " ".join("%s %d" % (kind, sum(1 for row in period if row.get("result") == kind))
-                                 for kind in ("granted", "settled", "failed")))
+                                 for kind in ("granted", "settled", "failed", "fallback_try")))
     granted = [row["at"] for row in rows if row.get("result") == "granted"]
     for before, after in zip(rows, rows[1:]):
         span = (after["at"] - before["at"]).total_seconds()

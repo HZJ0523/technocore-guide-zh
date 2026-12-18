@@ -39,7 +39,8 @@
 #   option:  --spend-only      spend what the wallet holds and do not claim
 # Files (all gitignored): agent_daily.log (one JSON line per step), agent_state.json
 # (pending nonce), agent_granted_at (epoch seconds of the last grant),
-# agent_channels.txt (channels whose recovery the CLI could not finish),
+# agent_channels.txt (channels whose recovery the CLI could not finish, or that a killed
+# run left open and sweep_open found at the next start),
 # agent_recovered.txt (channels this daemon has already timed out once),
 # agent_daily.lock (prevents two runs at once).
 # Do not edit the file while a run is in progress: bash reads it line by line.
@@ -458,6 +459,16 @@ except Exception: print('{\"code\": \"NO_OUTPUT\"}')")
 # remember_channel <id>: an unresolved channel id is kept once in the list until
 # unresolved_channels has read the chain for it
 remember_channel() { grep -qxF "$1" "$CHANNELS" 2>/dev/null || echo "$1" >> "$CHANNELS"; }
+# sweep_open: a run that was killed in the middle of a session leaves a channel that is in
+# no list, because spend_one names the channel only once the CLI has answered (2026-12-03:
+# 6.35 FLOP stayed locked for a day; 2026-12-11: 1.3 FLOP for 26 hours). At start the
+# reader backend is asked for the wallet's opens that are not closed on chain, and each id
+# goes into the list, where unresolved_channels reads the chain for it and times it out
+# once it has expired. A backend that does not answer leaves the list as it is.
+sweep_open() {
+  local id
+  node "$ROOT/channel_lookup.js" --open 2>/dev/null | awk '$1 == "open" && $2 ~ /^0x[0-9a-fA-F]{64}$/ { print $2 }' | while read -r id; do remember_channel "$id"; done
+}
 # spend_one <escrow> <miner> <endpoint> <model> <force|offer>:
 #   0 settled, 1 failed before any channel existed and another miner can be tried,
 #   2 a channel may be open and unresolved, 3 a channel was opened, never served and
@@ -710,6 +721,7 @@ run_cycle() {
 }
 acquire_lock || exit 3
 log "{\"step\":\"start\",\"mode\":\"$([ "$DAEMON" = 1 ] && echo daemon || echo once)\",\"pid\":$$}"
+sweep_open
 if [ "$DAEMON" = 0 ]; then
   run_cycle; exit $?
 fi

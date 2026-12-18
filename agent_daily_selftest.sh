@@ -172,6 +172,14 @@ unresolved_channels; check "unresolved_channels keeps an open channel and stops"
 printf '0xaaaa\n' > "$CHANNELS"
 remember_channel 0xaaaa; remember_channel 0xcccc; remember_channel 0xcccc
 check "remember_channel keeps each id once" "$(tr '\n' ' ' < "$CHANNELS")" "0xaaaa 0xcccc "
+# sweep_open (2026-12-18): the channels the reader backend lists as open go into the list,
+# once each; "open none" and "open unknown" add nothing. The read is replaced in subshells.
+out=$( node() { printf '%s\n' 'head 1' 'open none (7 channels opened in the latest 30 transactions, all closed)' 'open unknown (reader backend: reader 503)'; }; : > "$CHANNELS"; sweep_open; echo "rc=$? lines=$(wc -l < "$CHANNELS")" )
+check "sweep_open adds nothing from an empty or unreadable listing" "$out" "rc=0 lines=0"
+# a channel id is 0x and 64 hexadecimal digits
+long_a=0x$(printf 'a%.0s' $(seq 1 64)); long_b=0x$(printf 'b%.0s' $(seq 1 64))
+out=$( node() { printf '%s\n' 'head 1' "open $long_a open escrow 1.3 FLOP miner 5H openedAt 1" "open $long_b pendingAck escrow 6.35 FLOP miner 5H openedAt 2" "open $long_a open escrow 1.3 FLOP miner 5H openedAt 1" 'open 0xaaaa not-a-channel-id escrow 1 FLOP miner 5H openedAt 3'; }; : > "$CHANNELS"; sweep_open; tr '\n' ' ' < "$CHANNELS" )
+check "sweep_open lists each open channel once" "$out" "$long_a $long_b "
 # spend_one on an "outcome unknown" answer (2026-12-13): the CLI, the wait and the chain read
 # are replaced inside a subshell. When the chain does not hold the channel the same miner is
 # asked three times; when the chain holds it or cannot tell, spend_one stops with 2 at once.
