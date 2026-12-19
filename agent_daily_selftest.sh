@@ -80,9 +80,11 @@ rm -f "$GRANTED"; claim_once() { echo '{"http":429,"success":false,"reason":"add
 set_pending 1796887321236; claim_step
 check "claim_step reads address_cooldown as the grant" "$CLAIM_RC $(pending_nonce)$([ -f "$GRANTED" ] && echo granted)" "0 granted"
 # plan_session on faked readings (2026-12-12): the official SDK opens nothing above 50x from
-# runtime 1014049 and the CLI has no override, and the daemon stops lower still because a
-# refused open costs its fee, so such a reading waits like a fee that leaves no room, while
-# 4.5x plans the preferred size and a reading without a multiplier is no read
+# runtime 1014049 and the CLI has no override (the local copy of the SDK has allowed the
+# runtime's 100x since the evening of 2026-12-19: see FALLBACK_MULTIPLIER), and the daemon
+# stops lower still because a refused open costs its fee, so such a reading waits like a
+# fee that leaves no room, while 4.5x plans the preferred size and a reading without a
+# multiplier is no read
 rm -f "$GRANTED"
 state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":51.37275145631084}'; }
 pick_miners() { echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer"; }
@@ -141,16 +143,41 @@ check "plan_session waits at 17x after a settlement since the grant" "$? $ESCROW
 state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":25}'; }
 plan_session >/dev/null
 check "plan_session plans the one session a day at 25x" "$? $ESCROW $FALLBACK" "0 9.989999 1"
-# up to the SDK's own ceiling (2026-12-19): fees 1.13 at 49.9x, so the wallet of that day
-# carries the large session; above it the CLI would not sign
+# up to the runtime's own cap (2026-12-19, evening: the local copy of the SDK was raised
+# from its 50x): fees 1.13 at 49.9x, 1.36 at 60x and 2.26 at 100x, so the wallet of that
+# day carries the large session; above the level nothing is planned
 : > "$LOG"; printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
 state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.4519,"recoverFee":0.6778,"mult":49.9}'; }
 plan_session >/dev/null
 check "plan_session plans the one session a day at 49.9x" "$? $ESCROW $FALLBACK" "0 9.989999 1"
-state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":60}'; }
+state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.543,"recoverFee":0.8136,"mult":60}'; }
+plan_session >/dev/null
+check "plan_session plans the one session a day at 60x" "$? $ESCROW $FALLBACK" "0 9.989999 1"
+state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100}'; }
+plan_session >/dev/null
+check "plan_session plans the one session a day at 100x" "$? $ESCROW $FALLBACK" "0 9.989999 1"
+state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100.01}'; }
 plan_session >/dev/null
 check "plan_session waits above FALLBACK_MULTIPLIER" "$? $ESCROW" "4 "
+# the cap (2026-12-19, evening): after FALLBACK_MAX_PAID tries that cost money and no
+# settlement since, the one session a day is not opened again
+check "fallback_paid_count before any paid try" "$(fallback_paid_count)" "0"
+printf '{"ts": "%s", "step": "spend", "result": "fallback_paid"}\n' "$an_hour_ago" > "$LOG"
+check "fallback_paid_count counts a paid try" "$(fallback_paid_count)" "1"
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" >> "$LOG"
+check "fallback_paid_count starts afresh after a settlement" "$(fallback_paid_count)" "0"
+printf '{"ts": "%s", "step": "spend", "result": "fallback_paid"}\n' "$an_hour_ago" "$an_hour_ago" "$an_hour_ago" > "$LOG"
+check "fallback_paid_count counts every paid try since the last settlement" "$(fallback_paid_count)" "3"
+state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":99.13}'; }
+plan_session >/dev/null
+check "plan_session opens nothing more above the ceiling after three paid tries" "$? $ESCROW" "4 "
+check "plan_session names the paid tries in its line" "$(tail -n 1 "$LOG" | python -I -c "import json,sys; d=json.load(sys.stdin); print(d['result'], d['fallback_paid'])")" "multiplier_high 3"
 rm -f "$GRANTED"; : > "$LOG"
+# the level is only worth something while the local copy of the SDK signs up to it: a
+# reinstalled CLI brings the SDK's own 50x back, and a try between 50x and 100x would then
+# be refused before signing
+sdk_ceiling=$(sed -n 's/^export const DEFAULT_SDK_MAX_FEE_MULTIPLIER_RAW = \([0-9]*\)n \* FEE_MULTIPLIER_SCALE;.*/\1/p' cli/node_modules/@flop-labs/sdk/dist/compute-channel/fee-guard.js 2>/dev/null)
+check "the local SDK signs up to the daemon's level" "$(python -I -c "import sys; print('yes' if sys.argv[1] and float(sys.argv[1]) >= float(sys.argv[2]) else 'no')" "${sdk_ceiling:-}" "$FALLBACK_MULTIPLIER")" "yes"
 # do_spend asks one miner, with the short prompt, for the session a day above the fee
 # ceiling, and the next miner, with the long one, for any other session (the planner and
 # the spend are replaced in subshells)
@@ -166,6 +193,25 @@ m6.flopminer.org|9.00|5GnV|https://m6.flopminer.org|qwen/qwen3-8b|force'; FREE=1
 }
 check "do_spend asks one miner, with the short prompt, for the session a day" "$( do_spend_fake 1 )" "rc=1 miners=5GbT:short tries=1"
 check "do_spend asks the next miner, with the long prompt, for any other session" "$( do_spend_fake '' )" "rc=1 miners=5GbT: 5GnV: tries=0"
+# do_spend marks the session a day as paid when the balance moved while it ran, and not
+# when nothing was signed or the session settled (the planner, the spend and the state
+# read are replaced in a subshell; 10 is the balance the planner read)
+do_spend_paid_fake() {
+  local spend_rc=$1 balance=$2
+  : > "$LOG"
+  plan_session() { ESCROW=9.989999; CANDIDATES='edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force'; FREE=10; FALLBACK=1; return 0; }
+  spend_one() { return "$spend_rc"; }
+  # not named after: do_spend reads the balance into a local of that name, and the fake
+  # state would see that one instead of this value
+  state() { echo "{\"free\":\"$balance\"}"; }
+  do_spend
+  echo "paid=$(grep -c fallback_paid "$LOG")"
+}
+check "do_spend marks the session a day as paid when the balance moved" "$( do_spend_paid_fake 1 7.5 )" "paid=1"
+check "do_spend leaves the session a day unpaid when nothing was signed" "$( do_spend_paid_fake 1 10 )" "paid=0"
+check "do_spend leaves the session a day unpaid on a rounding difference" "$( do_spend_paid_fake 1 10.0000000001 )" "paid=0"
+check "do_spend counts a try whose balance cannot be read as paid" "$( do_spend_paid_fake 1 '' )" "paid=1"
+check "do_spend marks nothing when the session settled" "$( do_spend_paid_fake 0 7.5 )" "paid=0"
 # spend_one passes -ShortPrompt when its sixth argument says so (the CLI call is replaced
 # in a subshell and its arguments are written to a file)
 out=$( calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"
@@ -191,6 +237,24 @@ out=$( SPEND_ONLY=0; state() { echo '{"free":6.1,"lag":1,"mult":99}'; }
   echo "after a settlement: $a| without: $b"; rm -f "$calls" )
 check "run_cycle asks for the grant after a settlement with 6 FLOP left" "$out" "after a settlement: claim spend | without: spend "
 rm -f "$GRANTED"; : > "$LOG"
+# do_claim (2026-12-19, 04:16 UTC): a grant that lands while the queue answers busy is taken
+# for landed only when the balance has risen since the asking began. A spendable balance
+# that did not move is the rest of an earlier grant (6.16 were left of 19 after a session of
+# 9.99), and the old check on spendable alone took that for a grant. Every busy answer is
+# faked and the waits are skipped; twelve tries end in gave_up_for_now.
+do_claim_fake() {
+  local base=$1 later=$2
+  : > "$LOG"; rm -f "$GRANTED"
+  MAX_TRIES=12; sleep() { :; }
+  claim_once() { echo '{"http":503,"reason":"faucet_busy"}'; }
+  state() { echo "{\"free\":$later}"; }
+  do_claim "{\"free\":$base}"; local rc=$?
+  echo "rc=$rc granted=$([ -f "$GRANTED" ] && echo yes || echo no) tries=$(grep -c still_trying "$LOG")"
+}
+check "do_claim goes on asking on a spendable balance that did not move" "$( do_claim_fake 6.16 6.16 )" "rc=3 granted=no tries=1"
+check "do_claim takes a risen balance for the grant" "$( do_claim_fake 6.16 26.16 )" "rc=0 granted=yes tries=1"
+check "do_claim takes nothing for a grant without the opening balance" "$( do_claim_fake '' 26.16 )" "rc=3 granted=no tries=1"
+: > "$LOG"
 # unresolved_channels on a faked chain read (2026-12-12): a channel the RPC did not describe
 # is not known to be closed, a closed one is forgotten, an open one is kept and stops spending
 # (the timeout of an expired channel is a no-op in these three and is tested on its own below)

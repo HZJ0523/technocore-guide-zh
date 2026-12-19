@@ -86,6 +86,26 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-19(续)— 100 倍成交:本地 SDK 上限 50 → 100 倍;花钱的尝试满 3 笔就停;领水的"余额能花"规则修掉;8 天以来第一笔结算,随后领到 19.0
+
+- **决定**:用户听完建议后说"做一下试试吧"。不自己写 SDK 签名脚本,只改本地那一份的一行。
+- **SDK 补丁**:`E:\flop\cli\node_modules\@flop-labs\sdk\dist\compute-channel\fee-guard.js` 里 `DEFAULT_SDK_MAX_FEE_MULTIPLIER_RAW = 50n * FEE_MULTIPLIER_SCALE` 改成 `100n`(运行时自己的封顶;原文件 sha256 `3cf8f52c3de1291e05939583bae8a87c425ef19bdd932c4a06f023f4eb6a1dea`,改后 `f136a64583d49927db2cde0287c29b0cb4de30f3bce0303770b767d146f90bc2`),上面加了注释说明。核对过三件事:CLI 0.12.3 是 ESM,`import "@flop-labs/sdk"` 走 exports 的 `import` 条件 → `dist/index.js` → 这份 `fee-guard.js`(`require.resolve` 看到的 `dist/bundle/index.umd.cjs` 是 `require` 条件,CLI 不用);`direct-session.js` 两处开通道(115、149 行)只有 `assertFeeMultiplierWithin(nextFeeMultiplier, options.maxFeeMultiplierRaw ?? defaultMaxFeeMultiplierRaw(spec))` 这一道门,CLI 自己没有别的乘数检查;改后 `node --input-type=module -e "import(…fee-guard.js)…"` 读到 `defaultMaxFeeMultiplierRaw(1014057)` = `100000000000000000000`。
+- **补丁会丢**:`cli\` 不入库,`npm` 重装或升级 CLI/SDK 都会把 50 倍带回来。重打就是再把那一行的 `50n` 改成 `100n`。`agent_daily_selftest.sh` 有一项 "the local SDK signs up to the daemon's level":读这一行和 `FALLBACK_MULTIPLIER` 比,SDK 的上限低于守护进程的就 FAIL。漏打时的后果:50–100 倍的尝试在签名前被 SDK 拒掉,不花钱,但占掉当天的一笔。
+- **`session run --quote` 用不了**:CLI 0.12.3 在 SDK 0.17.2 上报 `{"ok":false,"code":…,"message":"sdk.quoteDirectSession is not a function"}`(npm 最新的 SDK 没有这个导出)。想先只读地看上限的话,没有这条路;只能像上面那样直接 import `fee-guard.js`。**升级 CLI 后怎么对兼容性**:CLI 的 `dist/cli.js` 是一个大文件,`const sdk = await import("@flop-labs/sdk")` 这种动态引入的成员在加载时不检查,缺了要到调用那一步才炸。把 `sdk.X` 和各个 `computeChannel as Y` 的 `Y.X` 成员列出来,逐个 `in` 一下 SDK 的导出;12-19 对出来只缺两处 — `sdk.quoteDirectSession`(只影响 `--quote`)和 `computeChannel.QWEN4_CHAT_POLICY`(只在 Qwen4 模型上线的审批流程里),领水、开会话、恢复通道用到的都在。
+- **守护进程两处改动**(自测 103 → 120 ALL OK):
+  - `FALLBACK_MULTIPLIER=100`,`FALLBACK_MAX_PAID=3`。`fallback_paid_count` 数自上一笔 `settled` 行以来的 `fallback_paid` 行;满 3 笔,`plan_session` 在乘数 > 5 时只记 `multiplier_high`(这行现在带 `"fallback_paid":N`),不再开。`do_spend` 在一次尝试(`fallback_try`)结束、没结算时再读一次余额:和开之前相差 ≥ 1e-9 就记 `fallback_paid`;读不到余额也记(保守);结算了不记。
+  - `do_claim "$s"`:开始请求前的余额作为基数,连续 10 次 busy 之后的检查从"余额能花(`spendable`,≥ 4.1)"改成"余额比基数多 ≥ 0.5"。起因:`spendable` 这条是 12-11 余额 2.18 时加的,12-19 领的是 19、花掉 9.99 还剩 6.16,10 次 busy 之后被记成 `granted via balance`,`agent_granted_at` 写成 04:16:20 UTC,下一笔领水要白等 24 小时。当时手动把 `agent_granted_at` 改回 1796975441(12-11 07:50:41 UTC)后重启。
+- **这一笔的链上记录**:
+  - 03:51:27 UTC `fallback_try`:m6 `5GnVxVz8wt21RKUpkt19XCvURpQuMxPiEG5fi9WctudtDoaP`,`https://m6.flopminer.org`,`qwen/qwen3-8b`,force,escrow 9.989999,短提示词(32 token)。候选里 2pale 容量不够(`fits false`),其余按通道速率排,m6 第一(5537)。
+  - 03:51:46 UTC `computeChannel.forceOpen`,tx `0x49412fa0…`,escrow 9.989999 进托管账户,手续费 **0.846451446525**(约 93.5 倍)。
+  - 04:00:01 UTC `computeChannel.settle`,tx `0xadcb54f064505b15309b8cb29167d35345c3d90f6d14c1c18e9bff2c672fce94`,块 1,616,505,**矿工提交并付 2.109 的手续费(含 0.009 小费)**。`Settled {channelId 0x6451f435d790611e487225d3be1301d6c4ade29799242cb71f7f5ccbae15bdb6, minerPaid 8.49149915, burned 0, aggregateGn 606, cooperative true}`;拆分:矿工 8.4915(85%)、验证者费用账户 1.3986(14%)、审计 0.0999(1%)。`Issued` agent voucher **12,120,000,000,001**(12 位小数 → 0.00001212 = 606 × 2e-8),矿工侧另一张 voucher 0.000010302。`agentVouchers` 79.18167 → 79.18168212。
+  - 开通道到结算 8 分 30 秒;守护进程 04:00:14 UTC 记 `settled`。
+  - 领水:04:23:46 UTC 第一问 `202 {"success":false,"status":"pending","receipt":"0x3bf5a3f015614f804d505046d7d1c325"}`;04:23:50 UTC faucet 账户 `5CcDr5Bc…` 的 `utility.batchAll`(tx `0x2a56806c…`)转来 **19.0 FLOP**,它自己付了 12.08 的手续费。
+- **账**:钱包 16.997310891639778 → **25.16086044511478**,nonce 44,这一轮净 **+8.1635**(付 9.99 + 0.8465,领 19)。`fallback_paid` 0 笔。
+- **踩到的两点**:①改 `agent_daily.sh` 之前必须先停守护进程(bash 是边读边执行的),停之前看日志确认没有会话在跑;②守护进程 03:44 UTC 第一次重启时 `pick_miners` 那一次没读到候选,记 `no_miner`、要睡 30 分钟 — 成交指数是偶尔读不到的,隔一会儿手动跑一遍 `python -I E:\flop\pick_miners.py 9.989999` 有结果的话,停掉再开就行。
+- **领水金额的第二个数据点**:花 9.99 → 领 19.0,和 12-11 一样(像 2 倍向下取整,`refillSpendMultiplier: 2`)。更大的会话领多少没量过。
+- **现在的节奏**:冷却到 12-20 04:27 UTC;乘数 ≤ 5 时开常规的 9.99,否则 12-20 03:51 UTC 之后每天一笔(100 倍以内)。**待用户定**:下一笔要不要放大。
+
 ## 2026-12-19 — 乘数钉在 72–100 倍 22 小时;SDK 的 50 倍上限;"每天一笔"改用短提示词;有了结算立刻领水
 
 - **状态**:守护进程 12-18 17:59 → 12-19 02:25 UTC 停了 8h26m,已拉起;钱包 16.997310891639778、nonce 43、无未结通道;8 天没有结算。链上 spec 1014057、miners 18,974、验证者 262、乘数 98.9。

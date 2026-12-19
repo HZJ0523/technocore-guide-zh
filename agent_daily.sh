@@ -124,13 +124,26 @@ RECOVER_MARGIN=60
 # (trackingport), so the try pays for itself from about one settlement in eight. The
 # ceiling of 5 was set against the 0.015 of voucher a session mints, which is not what
 # the session is opened for. This level was 20 on 2026-12-18, when the multiplier had a
-# daily low of 15 to 21x; it is the SDK's own now (fee-guard.js, 50x, which the CLI does
-# not override), so nothing above it is signed at all: from 2026-12-18 04:17 to
-# 2026-12-19 02:27 UTC the multiplier stayed between 72 and 100x (105 readings, one every
-# fifteen minutes) and nothing could be opened. The session is the one that settled
-# eleven times by 2026-12-10 (9.99, force-opened, the short prompt: see spend_one), with
-# one try a day whatever comes of it.
-FALLBACK_MULTIPLIER=50
+# daily low of 15 to 21x; it was the SDK's own from the morning of 2026-12-19 (fee-guard.js,
+# 50x, which the CLI does not override), so nothing above it was signed at all: from
+# 2026-12-18 04:17 to 2026-12-19 02:27 UTC the multiplier stayed between 72 and 100x (105
+# readings, one every fifteen minutes) and nothing could be opened. From the evening of
+# 2026-12-19 it is the runtime's own cap of 100x: the local copy of the SDK was raised from
+# its 50x (the note in fee-guard.js says so; a reinstall of the CLI puts the 50x back) with
+# the wallet owner's consent, because the multiplier sat at the cap at three of the four
+# daily checks before that and the CLI opened nothing for eight days. At 100x a miner that
+# does not serve costs 2.26 FLOP and a settlement gains about 8.1 (19 less 9.99 and the
+# open fee of 0.9), so the try pays for itself from about one settlement in five. The
+# session is the one that settled eleven times by 2026-12-10 (9.99, force-opened, the short
+# prompt: see spend_one), with one try a day whatever comes of it.
+FALLBACK_MULTIPLIER=100
+# The sessions opened above the fee ceiling that cost money (a fallback_paid line each,
+# see do_spend) since the last settled session. Once there are this many, the one session a
+# day is not opened again until a session settles: at 100x three failed tries cost 6.78
+# FLOP of the 16.997 of 2026-12-19, and the wallet has to keep enough to open a session
+# when the multiplier is low again. A try that signed nothing leaves the balance as it was
+# and does not count.
+FALLBACK_MAX_PAID=3
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -290,9 +303,11 @@ claim_step() {
        esac ;;
   esac
 }
-# do_claim: 0 granted, 1 refused for good, 2 not eligible yet (NEXT_WAIT), 3 still busy
+# do_claim [<state>]: 0 granted, 1 refused for good, 2 not eligible yet (NEXT_WAIT), 3 still
+# busy. The state read before the first request names the balance a grant has to raise.
 do_claim() {
-  local tries=0
+  local tries=0 base
+  base=$(field free "${1:-}")
   while :; do
     claim_step
     case "$CLAIM_RC" in
@@ -305,9 +320,14 @@ do_claim() {
            log "{\"step\":\"claim\",\"result\":\"still_trying\",\"tries\":$tries}"
            # A grant can arrive (asynchronously) while the queue still answers busy. On
            # 2026-12-11 07:50 UTC 19 FLOP landed and the daemon kept asking a busy queue
-           # instead of spending them; a spendable balance means the claim did land.
+           # instead of spending them. The claim has landed when the balance has risen since
+           # the asking began, not when it is spendable: on 2026-12-19 04:16 UTC 6.16 FLOP
+           # were left of the grant of 2026-12-11 after a session of 9.99, which is
+           # spendable, and the old check took ten busy answers for a grant and would have
+           # held the next claim back for a day.
            local free; free=$(field free "$(state)")
-           if [ -n "$free" ] && spendable "$free"; then
+           if [ -n "$free" ] && [ -n "$base" ] \
+             && python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - float(sys.argv[2]) >= 0.5 else 1)" "$free" "$base"; then
              set_pending ""; date +%s > "$GRANTED"
              log "{\"step\":\"claim\",\"result\":\"granted\",\"via\":\"balance\",\"free\":$free}"
              return 0
@@ -588,6 +608,21 @@ try:
         if d.get('result')=='fallback_try' and d.get('ts','')>=since: n+=1
 except OSError: pass
 print(n)" "$LOG" 2>/dev/null || echo 0; }
+# fallback_paid_count: the sessions opened above the fee ceiling since the last settled
+# session that cost money (a fallback_paid line each, written by do_spend when the balance
+# moved during the try), from the log. Every settled line starts the count afresh. An
+# unreadable log counts as none.
+fallback_paid_count() { python -I -X utf8 -c "import json,sys
+n=0
+try:
+    for line in open(sys.argv[1],encoding='utf-8',errors='replace'):
+        try: d=json.loads(line)
+        except Exception: continue
+        if d.get('step')!='spend': continue
+        if d.get('result')=='settled': n=0
+        if d.get('result')=='fallback_paid': n+=1
+except OSError: pass
+print(n)" "$LOG" 2>/dev/null || echo 0; }
 # refill_blocked: 0 no session has settled since the last grant, so the faucet pays no
 # refill yet (rolloverRequiresSpend, minimumRefillSpendFlop 0.425 of settled minerPaid
 # since that grant), 1 one has. Without the time of the grant, or when the log cannot be
@@ -648,8 +683,8 @@ if last>int(sys.argv[2]): print(int(last))" "$LOG" "$since" 2>/dev/null
 # line is written). FREE and FEES hold the balance and the fees read, FALLBACK is 1 when
 # the session is the one a day that is opened above MAX_MULTIPLIER.
 plan_session() {
-  local s free room mult blocked first second
-  ESCROW= CANDIDATES= FREE= FEES= FALLBACK= blocked=
+  local s free room mult blocked first second paid
+  ESCROW= CANDIDATES= FREE= FEES= FALLBACK= blocked= paid=
   s=$(state); free=$(field free "$s")
   [ -z "$free" ] && return 2
   mult=$(field mult "$s")
@@ -661,11 +696,14 @@ plan_session() {
   # in the log: multiplier_high opens nothing at any balance, fee_high depends on the balance
   if ! python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) <= $MAX_MULTIPLIER else 1)" "$mult"; then
     # Above the ceiling: one session a day, only while the next grant is blocked and only up
-    # to FALLBACK_MULTIPLIER. do_spend opens no second miner for it (fallback_try).
+    # to FALLBACK_MULTIPLIER, and not once FALLBACK_MAX_PAID of them have cost money
+    # without a settlement since. do_spend opens no second miner for it (fallback_try).
     refill_blocked && blocked=1
+    paid=$(fallback_paid_count)
     if [ -z "$blocked" ] || [ "$(fallback_used)" != 0 ] \
-      || ! python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) <= $FALLBACK_MULTIPLIER else 1)" "$mult"; then
-      log "{\"step\":\"spend\",\"result\":\"multiplier_high\",$FEES,\"multiplier\":$mult}"; return 4
+      || ! python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) <= $FALLBACK_MULTIPLIER else 1)" "$mult" \
+      || [ "${paid:-0}" -ge "$FALLBACK_MAX_PAID" ]; then
+      log "{\"step\":\"spend\",\"result\":\"multiplier_high\",$FEES,\"multiplier\":$mult,\"fallback_paid\":${paid:-0}}"; return 4
     fi
     FALLBACK=1
   fi
@@ -722,6 +760,16 @@ do_spend() {
         log "{\"step\":\"spend\",\"result\":\"fallback_try\",\"escrow\":\"$ESCROW\",\"miner\":\"$miner\",\"via\":\"$via\"}"
         fallback=
         spend_one "$ESCROW" "$miner" "$endpoint" "$model" "$via" short; rc=$?
+        # The try counts towards FALLBACK_MAX_PAID when it cost money, which is when the
+        # balance moved while it ran: a try that signed nothing leaves the balance exactly
+        # as it was, and a settled session has written its settled line, which starts the
+        # count afresh. A balance that cannot be read counts as moved.
+        if [ "$rc" -ne 0 ]; then
+          local after; after=$(field free "$(state)")
+          if [ -z "$after" ] || ! python -I -c "import sys; sys.exit(0 if abs(float(sys.argv[1]) - float(sys.argv[2])) < 1e-9 else 1)" "$FREE" "$after"; then
+            log "{\"step\":\"spend\",\"result\":\"fallback_paid\",\"free\":\"${after:-NA}\"}"
+          fi
+        fi
         [ "$rc" -eq 3 ] && { SKIP="$SKIP $miner"; rc=1; }
         break
       fi
@@ -758,7 +806,7 @@ run_cycle() {
     # its recovery: at a high fee multiplier the grant would sit unspent for its day.
     claim_room "$s" > /dev/null \
       || { log "{\"step\":\"gate\",\"result\":\"fee_high\",\"free\":$(field free "$s"),\"open_fee\":$(field openFee "$s"),\"recover_fee\":$(field recoverFee "$s")}"; return 4; }
-    do_claim; rc=$?; [ "$rc" -eq 0 ] || return "$rc"
+    do_claim "$s"; rc=$?; [ "$rc" -eq 0 ] || return "$rc"
   fi
   # Never open a second channel while one is unresolved: a session whose recovery failed
   # leaves its escrow locked (2026-12-11 08:57 UTC, channel 0x4d1e45fe, when the public RPC
