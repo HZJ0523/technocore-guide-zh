@@ -86,6 +86,15 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-19 — 乘数钉在 72–100 倍 22 小时;SDK 的 50 倍上限;"每天一笔"改用短提示词;有了结算立刻领水
+
+- **状态**:守护进程 12-18 17:59 → 12-19 02:25 UTC 停了 8h26m,已拉起;钱包 16.997310891639778、nonce 43、无未结通道;8 天没有结算。链上 spec 1014057、miners 18,974、验证者 262、乘数 98.9。
+- **乘数**:链上采样 15 分钟一步(105 个),12-18 04:17 → 12-19 02:27 UTC 在 72–100 倍,中位 99.8。**没有低点**。查法:`mult_history.js` 式的只读探针(`getBlockHash(n)` → `api.at(hash)` → `query.transactionPayment.nextFeeMultiplier()`),26 小时 / 15 分钟一步约 4 分钟。
+- **SDK 的上限**:`cli/node_modules/@flop-labs/sdk/dist/compute-channel/fee-guard.js` — `DEFAULT_SDK_MAX_FEE_MULTIPLIER_RAW = 50n * FEE_MULTIPLIER_SCALE`("An unknown version gets the strict 50x");超过就在开通道前抛 `… refused: chain fee multiplier … exceeds ceiling 50x`,不发交易。CLI 没有覆盖参数(只有 `--quote` 读 `maxFeeMultiplierRaw`);SDK 的选项在 `runDirectSession` / 长会话的 `maxFeeMultiplierRaw?: bigint`,没有环境变量。**所以用 CLI 时乘数 > 50 什么也做不了。**
+- **守护进程**(自测 93 → 103 ALL OK):`FALLBACK_MULTIPLIER=50`;每天那一笔用 `spend_once.ps1 -ShortPrompt`("Reply with exactly: OK",32 token;`spend_one` 的第六个参数 `short`);`settled_after_grant` 让 `run_cycle` 在上一笔领水之后有过结算时就立刻去领(不再等余额开不起会话);`recover_expired` 在乘数 > 5 时只要 escrow ≥ 3 × timeout 手续费就发 timeout(`expired_channel` 现在打印"到期块 escrow")。
+- **手续费口径**(只读后端里我方的交易只有 open 和 timeout,没有 settle):结算成只付开通道 0.009 × 乘数;矿工不服务付 0.0226 × 乘数。候选矿工近 24 小时结算率 72–77%(trackingport)。
+- **没做、待定**:50–100 倍之间要开通道,只能自己用 SDK 写(`runDirectSession({ …, maxFeeMultiplierRaw })`,官方 docs `send-to-specific-miner` 有 0.17.2 的 ESM 示例)。
+
 ## 2026-12-18 — 乘数封顶 100;docs 的 voucher 规则页;官方 X 12-17 帖;CLI 0.12.3;守护进程四处改动(领水卡着时先开大额、5–20 倍每天一笔、过期通道自己 timeout)
 
 - **状态**:守护进程 12-17 09:42 → 12-18 14:58 UTC 停了 29h16m(会话结束),已拉起;钱包 16.997310891639778、nonce 43、voucher 79.18167、无未结通道;乘数 100 倍(封顶);自 12-11 07:50 UTC 领到 19 FLOP 起 7 天没有结算。faucet 规则没变(`grantFlop` 5、`rolling24HourCapFlop` 100、`refillFlop` 10、`refillSpendMultiplier` 2、`minimumRefillSpendFlop` 0.425);排队 118。

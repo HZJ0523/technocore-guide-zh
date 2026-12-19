@@ -114,14 +114,23 @@ RECOVER_MARGIN=60
 # grant is blocked (refill_blocked). The faucet pays a refill only after a session has
 # settled since the last grant, a cooperative close pays the miner the whole escrow, and
 # the grant that follows was worth about twice the escrow (19 FLOP after 9.99 on
-# 2026-12-11): one settled session is therefore worth fees of this size, about 0.18 for
-# the open and 0.27 for the settle or the refund at 20x. The ceiling of 5 was set against
-# the 0.015 of voucher a session mints, which is not what the session is opened for. Read
-# every twenty minutes, the multiplier stood at 15 to 21x from 2026-12-17 19:00 to
-# 2026-12-18 01:00 UTC (1.4 to 2.4x the night before), and 5x has been reached on two days
-# only (2026-12-13, 2026-12-17), so at 5 nothing was opened for days on end. One try a day
-# bounds what a miner that never serves can cost to about 0.45 FLOP at 20x.
-FALLBACK_MULTIPLIER=20
+# 2026-12-11): one settled session is therefore worth fees of this size. On a cooperative
+# close the miner submits the settlement and the agent pays the open only (0.009 FLOP per
+# unit of the multiplier: the wallet's own transactions on the reader backend are the
+# opens and the timeouts, no settle). A miner that does not serve costs the open and the
+# refund, 0.0226 per unit: 1.13 FLOP at this level, against about 8.5 gained when the
+# session settles (19 FLOP after 9.99 on 2026-12-11, less the open fee). The miners of the
+# list settled 72 to 77 percent of their channels on 2026-12-18 and 2026-12-19
+# (trackingport), so the try pays for itself from about one settlement in eight. The
+# ceiling of 5 was set against the 0.015 of voucher a session mints, which is not what
+# the session is opened for. This level was 20 on 2026-12-18, when the multiplier had a
+# daily low of 15 to 21x; it is the SDK's own now (fee-guard.js, 50x, which the CLI does
+# not override), so nothing above it is signed at all: from 2026-12-18 04:17 to
+# 2026-12-19 02:27 UTC the multiplier stayed between 72 and 100x (105 readings, one every
+# fifteen minutes) and nothing could be opened. The session is the one that settled
+# eleven times by 2026-12-10 (9.99, force-opened, the short prompt: see spend_one), with
+# one try a day whatever comes of it.
+FALLBACK_MULTIPLIER=50
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -406,11 +415,12 @@ channel_on_chain() {
   case "$line" in ''|*'error'*) return 2 ;; *'not on chain') return 1 ;; esac
   return 0
 }
-# expired_channel <channel id>: the last block of the channel's lifetime, when the channel
-# is open, has no work locked and the head is at least RECOVER_MARGIN blocks past that
-# block; nothing otherwise (closed, still within its lifetime, work delivered, a read that
-# did not answer). channel_lookup.js prints the head it read and the chain's record of the
-# channel: state, openedAt, sla.maxDuration and lockedComputeConsumed.
+# expired_channel <channel id>: the last block of the channel's lifetime and its escrow in
+# FLOP, when the channel is open, has no work locked and the head is at least
+# RECOVER_MARGIN blocks past that block; nothing otherwise (closed, still within its
+# lifetime, work delivered, a read that did not answer). channel_lookup.js prints the head
+# it read and the chain's record of the channel: state, openedAt, sla.maxDuration,
+# lockedComputeConsumed and escrow.
 expired_channel() {
   node "$ROOT/channel_lookup.js" "$1" 2>/dev/null | python -I -c "import json,sys
 head = None
@@ -424,7 +434,9 @@ for line in sys.stdin:
             if isinstance(state, dict): state = next(iter(state), None)
             if state != 'open' or int(c.get('lockedComputeConsumed') or 0) != 0: break
             deadline = int(c['openedAt']) + int(c['sla']['maxDuration'])
-            if head is not None and head - $RECOVER_MARGIN >= deadline: print(deadline)
+            escrow = str(c.get('escrow') or '0')
+            escrow = int(escrow, 16) if escrow.startswith('0x') else int(escrow.split()[0])
+            if head is not None and head - $RECOVER_MARGIN >= deadline: print(deadline, escrow / 1e18)
         except Exception: pass
 "
 }
@@ -434,16 +446,22 @@ for line in sys.stdin:
 # 0x533ba8d3: 1.3 FLOP stayed locked until the timeout was sent by hand), the channel sat
 # in agent_channels.txt and the daemon opened nothing else. Each channel is timed out once:
 # its id goes to agent_recovered.txt before the call, so a timeout the chain refused is not
-# repeated, and a channel still open afterwards is left to be looked at by hand. Nothing is
-# sent above MAX_MULTIPLIER (a fee_high line): the timeout pays the recover fee, 1.36 FLOP
-# at 100x against 1.3 of escrow, and no session is opened at that level anyway.
+# repeated, and a channel still open afterwards is left to be looked at by hand. Under
+# MAX_MULTIPLIER the timeout is always sent. Above it only for an escrow of at least three
+# times the fee of the timeout (2026-12-19), because a large escrow that waits for a low
+# multiplier is the whole balance locked while the multiplier stays high for days: 9.99 is
+# recovered at 0.68 of fee at 50x, 1.3 at 0.023 is not (1.36 against 1.3 at 100x). A
+# multiplier or a fee that was not read counts as too high.
 recover_expired() {
-  local id deadline mult answer sent=0
-  mult=$(field mult "$(state)"); [ -n "$mult" ] || return 1
+  local id deadline escrow mult fee answer sent=0 s
+  s=$(state); mult=$(field mult "$s"); fee=$(field recoverFee "$s"); [ -n "$mult" ] || return 1
   for id in "$@"; do
     grep -qxF "$id" "$RECOVERED" 2>/dev/null && continue
     deadline=$(expired_channel "$id"); [ -n "$deadline" ] || continue
-    if ! python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) <= $MAX_MULTIPLIER else 1)" "$mult"; then
+    escrow=${deadline#* }; deadline=${deadline% *}
+    if ! python -I -c "import sys
+multiplier = float(sys.argv[1])
+sys.exit(0 if multiplier <= $MAX_MULTIPLIER else (0 if float(sys.argv[2]) >= 3 * float(sys.argv[3]) else 1))" "$mult" "$escrow" "$fee"; then
       log "{\"step\":\"recover\",\"result\":\"fee_high\",\"channel\":\"$id\",\"multiplier\":$mult}"
       continue
     fi
@@ -451,7 +469,7 @@ recover_expired() {
     answer=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/channel_recover.ps1" -Call timeout -ChannelId "$id" 2>&1 | tr -d '\r' | grep -m1 '"ok"' | python -I -c "import json,sys
 try: print(json.dumps({k: v for k, v in json.load(sys.stdin).items() if k in ('ok', 'code', 'at', 'txHash', 'message')}))
 except Exception: print('{\"code\": \"NO_OUTPUT\"}')")
-    log "{\"step\":\"recover\",\"channel\":\"$id\",\"deadline\":$deadline,\"multiplier\":$mult,\"answer\":$answer}"
+    log "{\"step\":\"recover\",\"channel\":\"$id\",\"deadline\":$deadline,\"escrow\":$escrow,\"multiplier\":$mult,\"answer\":$answer}"
     case "$answer" in *'"ok": true'*) sent=1 ;; esac
   done
   [ "$sent" = 1 ]
@@ -477,10 +495,16 @@ sweep_open() {
 # (2026-12-02: "model must resolve to one verified registry identity" for the same
 # miner and model that resolved a minute later), so those answers are retried on the
 # same miner before it is given up.
+# A sixth argument "short" sends the short prompt ("Reply with exactly: OK", 32 tokens)
+# instead of long_prompt.txt. It is the configuration that settled eleven times by
+# 2026-12-10; no session with the long prompt has settled yet, so the one session a day
+# above the fee ceiling (2026-12-19) is opened with it: its purpose is the grant that a
+# settlement unlocks, and the voucher of either prompt is negligible next to that.
 spend_one() {
-  local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome look
+  local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome look short=
+  [ "${6:-}" = short ] && short=-ShortPrompt
   for tries in 1 2 3; do
-    out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" 2>&1 | tr -d '\r' | python -I -c "import json,sys
+    out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" $short 2>&1 | tr -d '\r' | python -I -c "import json,sys
 t=sys.stdin.read(); i=t.find('{'); j=t.rfind('}')
 try: print(json.dumps(json.loads(t[i:j+1])))
 except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
@@ -582,6 +606,26 @@ try:
 except OSError: pass
 print(n)" "$LOG" "$since" 2>/dev/null | grep -qx 0
 }
+# settled_after_grant: the time (epoch seconds) of the latest session settled since the
+# last grant, when no grant came after it; nothing otherwise. run_cycle asks for the next
+# grant as soon as it is set (2026-12-19): the faucet pays it for that settlement, and the
+# claim used to wait until the balance could carry no session, which above the fee ceiling
+# it can: 6 FLOP stayed in the wallet and the grant stayed unpaid until the multiplier
+# fell.
+settled_after_grant() {
+  local since; since=$(granted)
+  case "$since" in ''|*[!0-9]*|0) return 0 ;; esac
+  python -I -X utf8 -c "import datetime,json,sys
+last=0
+try:
+    for line in open(sys.argv[1],encoding='utf-8',errors='replace'):
+        try: d=json.loads(line)
+        except Exception: continue
+        if d.get('step')=='spend' and d.get('result')=='settled':
+            last=max(last, datetime.datetime.strptime(d['ts'],'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp())
+except OSError: pass
+if last>int(sys.argv[2]): print(int(last))" "$LOG" "$since" 2>/dev/null
+}
 # plan_session: sizes the next session from the balance on chain and fills ESCROW and
 # CANDIDATES. A session takes what the balance can carry once the fees of the open and of
 # a recovery are held back (fee_room), up to one of two sizes: MIN_ESCROW or less waits,
@@ -677,7 +721,7 @@ do_spend() {
       if [ -n "$fallback" ]; then
         log "{\"step\":\"spend\",\"result\":\"fallback_try\",\"escrow\":\"$ESCROW\",\"miner\":\"$miner\",\"via\":\"$via\"}"
         fallback=
-        spend_one "$ESCROW" "$miner" "$endpoint" "$model" "$via"; rc=$?
+        spend_one "$ESCROW" "$miner" "$endpoint" "$model" "$via" short; rc=$?
         [ "$rc" -eq 3 ] && { SKIP="$SKIP $miner"; rc=1; }
         break
       fi
@@ -705,8 +749,11 @@ run_cycle() {
   fi
   # Within 24 hours of the last grant the faucet refuses this wallet, so spend only.
   # An earlier grant that was never spent comes first: it earns nothing while it sits,
-  # and the faucet pays the next one only after this one has paid a miner.
-  if [ "$SPEND_ONLY" != 1 ] && [ $(( $(granted) + CLAIM_COOLDOWN )) -le "$(date +%s)" ] && ! spendable "$(field free "$s")"; then
+  # and the faucet pays the next one only after this one has paid a miner. A session that
+  # settled since the last grant has paid a miner, and then the grant is asked for at
+  # once, whatever is left in the wallet (settled_after_grant, 2026-12-19).
+  local settled; settled=$(settled_after_grant)
+  if [ "$SPEND_ONLY" != 1 ] && [ $(( $(granted) + CLAIM_COOLDOWN )) -le "$(date +%s)" ] && { ! spendable "$(field free "$s")" || [ -n "$settled" ]; }; then
     # The grant is asked for only when the balance it would give can carry a session and
     # its recovery: at a high fee multiplier the grant would sit unspent for its day.
     claim_room "$s" > /dev/null \

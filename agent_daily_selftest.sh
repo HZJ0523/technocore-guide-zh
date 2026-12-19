@@ -7,6 +7,9 @@
 set -u
 cd /e/flop || exit 1
 source <(sed -n '1,/^# ---------------------------------------------------------------- main/p' agent_daily.sh | sed '$ d')
+# run_cycle sits below that marker (it is the body of the main loop); its definition is
+# needed for the claim check of 2026-12-19
+source <(sed -n '/^run_cycle() {/,/^}/p' agent_daily.sh)
 STATE=$(mktemp -u /tmp/agent_selftest_state.XXXXXX).json
 LOCK=$(mktemp -u /tmp/agent_selftest_lock.XXXXXX)
 LOG=$(mktemp -u /tmp/agent_selftest_log.XXXXXX)
@@ -137,22 +140,57 @@ check "plan_session waits at 17x after a settlement since the grant" "$? $ESCROW
 : > "$LOG"
 state() { echo '{"free":19.844571651207893,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":25}'; }
 plan_session >/dev/null
+check "plan_session plans the one session a day at 25x" "$? $ESCROW $FALLBACK" "0 9.989999 1"
+# up to the SDK's own ceiling (2026-12-19): fees 1.13 at 49.9x, so the wallet of that day
+# carries the large session; above it the CLI would not sign
+: > "$LOG"; printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
+state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.4519,"recoverFee":0.6778,"mult":49.9}'; }
+plan_session >/dev/null
+check "plan_session plans the one session a day at 49.9x" "$? $ESCROW $FALLBACK" "0 9.989999 1"
+state() { echo '{"free":16.997310891639778,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":60}'; }
+plan_session >/dev/null
 check "plan_session waits above FALLBACK_MULTIPLIER" "$? $ESCROW" "4 "
 rm -f "$GRANTED"; : > "$LOG"
-# do_spend asks one miner for the session a day above the fee ceiling, and the next miner
-# for any other session (the planner and the spend are replaced in subshells)
+# do_spend asks one miner, with the short prompt, for the session a day above the fee
+# ceiling, and the next miner, with the long one, for any other session (the planner and
+# the spend are replaced in subshells)
 do_spend_fake() {
   calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; : > "$LOG"
   local want=$1
   plan_session() { ESCROW=9.989999; CANDIDATES='edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force
 m6.flopminer.org|9.00|5GnV|https://m6.flopminer.org|qwen/qwen3-8b|force'; FREE=10; FALLBACK=$want; return 0; }
-  spend_one() { echo "$2" >> "$calls"; return 1; }
+  spend_one() { echo "$2:${6:-}" >> "$calls"; return 1; }
   do_spend; local rc=$?
   echo "rc=$rc miners=$(tr '\n' ' ' < "$calls")tries=$(grep -c fallback_try "$LOG")"
   rm -f "$calls"
 }
-check "do_spend asks one miner for the session a day" "$( do_spend_fake 1 )" "rc=1 miners=5GbT tries=1"
-check "do_spend asks the next miner for any other session" "$( do_spend_fake '' )" "rc=1 miners=5GbT 5GnV tries=0"
+check "do_spend asks one miner, with the short prompt, for the session a day" "$( do_spend_fake 1 )" "rc=1 miners=5GbT:short tries=1"
+check "do_spend asks the next miner, with the long prompt, for any other session" "$( do_spend_fake '' )" "rc=1 miners=5GbT: 5GnV: tries=0"
+# spend_one passes -ShortPrompt when its sixth argument says so (the CLI call is replaced
+# in a subshell and its arguments are written to a file)
+out=$( calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"
+  powershell() { echo "$*" >> "$calls"; echo '{"ok":true,"settle_tx":"0x11","channel":"0xaaaa"}'; }; log() { :; }
+  spend_one 1.3 5HHA https://m10.flopmesh.com 0x4f8f offer short; spend_one 1.3 5HHA https://m10.flopmesh.com 0x4f8f offer
+  echo "short=$(grep -c -- '-ShortPrompt' "$calls") calls=$(wc -l < "$calls")"; rm -f "$calls" )
+check "spend_one passes -ShortPrompt only when told" "$out" "short=1 calls=2"
+# settled_after_grant and the claim (2026-12-19): once a session has settled since the
+# last grant the next grant is asked for at once, although the wallet could still carry a
+# session; above the fee ceiling that rest cannot be spent first
+printf '%s\n' "$(date -u -d '30 hours ago' '+%s')" > "$GRANTED"; : > "$LOG"
+check "settled_after_grant is empty without a settlement" "$(settled_after_grant)" ""
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$(date -u -d '40 hours ago' '+%Y-%m-%dT%H:%M:%SZ')" > "$LOG"
+check "settled_after_grant is empty for a settlement before the grant" "$(settled_after_grant)" ""
+printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" > "$LOG"
+check "settled_after_grant names a settlement after the grant" "$(python -I -c "import sys; print(1 if sys.argv[1] and int(sys.argv[1]) > int(sys.argv[2]) else 0)" "$(settled_after_grant)" "$(cat "$GRANTED")")" "1"
+out=$( SPEND_ONLY=0; state() { echo '{"free":6.1,"lag":1,"mult":99}'; }
+  claim_room() { echo 9; }; do_claim() { echo claim >> "$calls"; return 0; }
+  unresolved_channels() { return 0; }; do_spend() { echo spend >> "$calls"; return 4; }
+  calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"
+  run_cycle; a=$(tr '\n' ' ' < "$calls"); : > "$calls"
+  : > "$LOG"; run_cycle; b=$(tr '\n' ' ' < "$calls")
+  echo "after a settlement: $a| without: $b"; rm -f "$calls" )
+check "run_cycle asks for the grant after a settlement with 6 FLOP left" "$out" "after a settlement: claim spend | without: spend "
+rm -f "$GRANTED"; : > "$LOG"
 # unresolved_channels on a faked chain read (2026-12-12): a channel the RPC did not describe
 # is not known to be closed, a closed one is forgotten, an open one is kept and stops spending
 # (the timeout of an expired channel is a no-op in these three and is tested on its own below)
@@ -216,13 +254,13 @@ check "live_channels reads a closed and a missing channel" "$(printf '%s\n' 'cha
 # least RECOVER_MARGIN blocks past the end of its lifetime names its last block. The chain
 # read is replaced in a subshell.
 expired_fake() { ( eval "$real_recover"; node() { printf '%s\n' "$LOOK"; }; expired_channel 0xaaaa ); }
-open_channel='channel 0xaaaa {"openedAt":1586700,"sla":{"maxTurns":1024,"maxDuration":1200},"state":{"open":null},"lockedComputeConsumed":0}'
+open_channel='channel 0xaaaa {"openedAt":1586700,"sla":{"maxTurns":1024,"maxDuration":1200},"state":{"open":null},"lockedComputeConsumed":0,"escrow":"0x0000000000000000120a8633eb5cf000"}'
 LOOK="head 1588000
-$open_channel"; check "expired_channel names the last block of an expired open channel" "$(expired_fake)" "1587900"
+$open_channel"; check "expired_channel names the last block and the escrow of an expired open channel" "$(expired_fake)" "1587900 1.299999"
 LOOK="head 1587930
 $open_channel"; check "expired_channel waits for the margin past the deadline" "$(expired_fake)" ""
 LOOK="head 1587960
-$open_channel"; check "expired_channel passes at the margin" "$(expired_fake)" "1587900"
+$open_channel"; check "expired_channel passes at the margin" "$(expired_fake)" "1587900 1.299999"
 LOOK="head 1588000
 channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\"closed\":null},\"lockedComputeConsumed\":0}"
 check "expired_channel leaves a closed channel alone" "$(expired_fake)" ""
@@ -255,6 +293,15 @@ out=$( ST='{"mult":2.5}' ANSWER='{"ok":true,"call":"timeout","channel":"0xaaaa",
 out=$( ST='{"mult":2.5}' ANSWER='{"ok":false,"code":"REFUSED","message":"computeChannel.TooEarly"}'; recover_fake ); check "recover_expired does not repeat a refused timeout" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1"
 out=$( ST='{"mult":2.5}' ANSWER=''; recover_fake ); check "recover_expired logs a recovery that did not answer" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1"
 out=$( ST='{}' ANSWER='{"ok":true}'; recover_fake ); check "recover_expired sends nothing without a multiplier reading" "$out" "rc=1,1 calls=0 fee_high=0 sent=0 remembered=0 timeout=0"
+# above the ceiling the timeout goes out for an escrow of at least three times its fee
+# (2026-12-19): 9.99 at 99x yes, 1.3 at 99x no, 1.3 at 20x yes
+LOOK="head 1588000
+channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\"open\":null},\"lockedComputeConsumed\":0,\"escrow\":\"0x8aa39b294581f000\"}"
+out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a large escrow far above the ceiling" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1"
+LOOK="head 1588000
+$open_channel"
+out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired leaves a small escrow above three times the fee" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0"
+out=$( ST='{"mult":20,"recoverFee":0.2712}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a small escrow at three times the fee" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1"
 # the whole step: the timeout is sent, the chain is read again, and a channel it closed does
 # not stop the cycle
 out=$( eval "$real_recover"

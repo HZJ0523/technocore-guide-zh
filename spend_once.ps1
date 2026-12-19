@@ -26,7 +26,8 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$MaxFlop,
     [int]$MaxTokens = 4096,
-    [ValidateSet('force', 'offer')][string]$Via = 'force'
+    [ValidateSet('force', 'offer')][string]$Via = 'force',
+    [switch]$ShortPrompt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +44,11 @@ try {
     # raises G_n (the Windows command line caps an argument near 32k characters, so the
     # file holds about 26k). The miner is paid 85 percent of the escrow either way.
     $prompt = "Reply with exactly: OK"
-    if (Test-Path E:\flop\long_prompt.txt) { $prompt = [IO.File]::ReadAllText('E:\flop\long_prompt.txt') }
+    # -ShortPrompt keeps this prompt with 32 completion tokens: the configuration that
+    # settled eleven times by 2026-12-10, used for the one session a day that agent_daily.sh
+    # opens above its fee ceiling (2026-12-19).
+    if ($ShortPrompt) { $MaxTokens = 32 }
+    elseif (Test-Path E:\flop\long_prompt.txt) { $prompt = [IO.File]::ReadAllText('E:\flop\long_prompt.txt') }
     node E:\flop\cli\node_modules\@flop-labs\cli\dist\cli.js --network testnet --rpc-timeout 60000 --keystore E:\flop\agent-keystore.json --password-env FLOP_PW --json session run @path --miner $Miner --endpoint $Endpoint --model $Model --max-flop $MaxFlop --max-tokens $MaxTokens --prompt $prompt
     exit $LASTEXITCODE
 }
