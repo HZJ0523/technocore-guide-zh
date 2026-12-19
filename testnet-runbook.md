@@ -86,6 +86,19 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-19(三续)— 全盘复查(当天第二次):领水公式从公开账户反推出来;清单仍 14 项
+
+- **领水公式(新发现,12 个数据点全部吻合)**:**领水 = min(2 × 上一笔之后已结算的金额,100 − 过去 24 小时已领),不到 10 按 10,取整**。只算结算了的。
+  - 我方:12-10 之前每笔 10(那时没有 `refillSpendMultiplier`);12-11、12-19 各 19(结算 9.99;12-19 开了 15.17,其中 5.18 后来退回,不算)。
+  - #4042 的账户 `5DXbucYX…`:7 → 14、10.5 → 21、23 → 46、40 → **54**(5 小时前领过 46,滚动上限只剩 54)、50 → **46**(54 是 6 小时前领的)、50 → **54**、3.5 → **10**(保底)。两次领水只隔 5–6 小时。
+  - #3953 的账户 `5HbeW9du…`:7 → 14、15 → 30、20 → 40、≥ 30 → **60**(封顶)。
+  - 推论:每一轮净得 ≈ min(这一轮的结算总额,50) − 手续费,一天最多约 +50;一轮里结算超过 50 的部分是白花。我方守护进程按 24 小时冷却等(不改:上限是滚动 24 小时 100,多领不增加一天的总数)。
+- **怎么查的**:临时脚本 `grant_evidence.py`(不在库里)读只读后端 — `/api/accounts/<地址>/transactions?limit=120`,我方自己发的 `computeChannel.*` 取单笔详情里转给托管账户(`5EYCAe5g…`)的那笔当 escrow、退回的那笔单列;faucet 账户 `5CcDr5Bc…` 的 `utility.batchAll` 详情里转给该地址的那笔当领水。按时间排,打印每笔领水和它之前累计开了多少。后端偶尔 503,每个请求重试 4 次。
+- **清单**:仍 14 项,不增不删。没有可新增的每日项(今天新查的都是一次性的)。T3 的等待器保留(6 天没触发;它的用处是乘数真到 ≤ 2 时把我叫回来)。
+- **顺带看到**:#4001 的作者被社区成员 gnoesy 代发 `computeChannel.timeout` 解了围(12-19 11:31 UTC,`TimedOutRefunded`,100 FLOP 退回);flopmesh rpc-health `CONGESTED`(`gatewayInfoProofRisk HIGH (#1978)`);gridnode-ops `/api/gas` 乘数 100.0、regime `wait`;hayesfloptribe 索引 116 → 233 台(qwen3-4b 124、14b 96、8b 11、32b 2)。
+- **复核无变化**:`flop-labs/network` 12-19 03:43 UTC 的推送只是 broker quickstart 的文档(#4000);releases 12 个目录没有新版本;黄皮书 #365 / D-0559;ecosystem-pulse Issue 15;npm `tryflop` 0.2.2、`@flop-labs/pi` 0.3.9;sitemap 37;org 8 个仓库;trackingport 534 台,直连矿工上仍没有 DeepSeek。
+- **待用户定**:会话上限从 19.99 放到 50。
+
 ## 2026-12-19(再续)— 新一天 13:31 UTC:守护进程这次没随会话停;producer committee 已上线但乘数没降;#4042 的 40 / 50 escrow 样本
 
 - **T1**:上一个会话结束时后台的哨兵和 T3 等待器都被标记 stopped,守护进程(bash pid 22224)却还活着 — 第一次见到,以前每次都随会话停。`start_agent_daemon.ps1` 回 `already running`,04:51 UTC 以来没有停机、只有 `multiplier_high`。钱包 25.16086044511478、nonce 44、voucher 79.18168212、`open none`。`fee_summary.py` 24 小时:78 个乘数读数,最低 73.8 倍(13:19 UTC),13:30 UTC 96.8 倍;`acted granted 2 settled 1 failed 0 fallback_try 1 fallback_paid 0`。链上 13:33 UTC:spec 1014057、campaign active、头 1,637,914 / finalized 1,637,904、miners 20,523、验证者 301(02:30 UTC 是 262)、四个开关/计数仍是基线、乘数 97.08、forceOpen 0.8755 / timeout 1.3136。下一笔 19.99 最早 12-20 03:51 UTC,冷却到 04:27 UTC。
