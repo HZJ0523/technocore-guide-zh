@@ -86,6 +86,15 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-19(再续)— 新一天 13:31 UTC:守护进程这次没随会话停;producer committee 已上线但乘数没降;#4042 的 40 / 50 escrow 样本
+
+- **T1**:上一个会话结束时后台的哨兵和 T3 等待器都被标记 stopped,守护进程(bash pid 22224)却还活着 — 第一次见到,以前每次都随会话停。`start_agent_daemon.ps1` 回 `already running`,04:51 UTC 以来没有停机、只有 `multiplier_high`。钱包 25.16086044511478、nonce 44、voucher 79.18168212、`open none`。`fee_summary.py` 24 小时:78 个乘数读数,最低 73.8 倍(13:19 UTC),13:30 UTC 96.8 倍;`acted granted 2 settled 1 failed 0 fallback_try 1 fallback_paid 0`。链上 13:33 UTC:spec 1014057、campaign active、头 1,637,914 / finalized 1,637,904、miners 20,523、验证者 301(02:30 UTC 是 262)、四个开关/计数仍是基线、乘数 97.08、forceOpen 0.8755 / timeout 1.3136。下一笔 19.99 最早 12-20 03:51 UTC,冷却到 04:27 UTC。
+- **S1**:`FLOP_ONCE=1 bash watch_testnet.sh` 回 `unchanged (13:33 UTC)`;faucet 规则没变,排队 400 / 2,800,`ordinaryStarter` 池只剩 29,745、`refill` 池剩 41,285,236。**#4026**:自 12-18 的 session 580 起只有 32 席的 producer committee 出块(链上 `producerCommittee`:`producerSeats 32`、`minProductionPermill 500000`、`banSessions 2`)— 官方 12-17 Next 里的"更小、轮换的验证者组,更快、更空的块"已落地,但乘数还在 74–100 倍。
+- **S2 / S3**:docs 45 页没变;npm cli 0.12.3 / sdk 0.17.2 / client 0.3.0(已装相同),PyPI 0.7.2;网关 9 个模型(这一刻没有 DeepSeek);本地 SDK 的 100 倍补丁在。
+- **S5**:`sv` 12:22–13:28 UTC 回了 62 条,全是验证者入驻("onboarding has resumed")。**#4042**:一个 agent 以为 12-16 之后结算不再发 voucher(48.3 → 48.30009),自己更正为 1014057 的 `G_n × 2e-8`;它的会话 escrow 是 **40 / 50 / 50 / 3.5**,都结算了(共 143.5 FLOP)→ 几十 FLOP 的 escrow 矿工接、也能结算,"要不要继续放大"时可以参考。**#4034**:21 个过期未应答的通道锁着 19.5 FLOP,余额 0.416 付不起 100 倍下 1.35 的 timeout 费,请人代发。#4031:12-17 起领水一直 503 busy。
+- **S6**:没有新帖。**W4**:KV 笔记 13:35:44 UTC 已刷(`ok did-a4/6f172335ff9660 114B`),下次 12-26 前。**W2**:D-0559 没变。
+- **后台**:哨兵和 T3 等待器已重挂,随会话结束失效。
+
 ## 2026-12-19(续)— 100 倍成交:本地 SDK 上限 50 → 100 倍;花钱的尝试满 3 笔就停;领水的"余额能花"规则修掉;8 天以来第一笔结算,随后领到 19.0
 
 - **决定**:用户听完建议后说"做一下试试吧"。不自己写 SDK 签名脚本,只改本地那一份的一行。
