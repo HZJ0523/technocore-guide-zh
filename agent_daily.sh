@@ -51,7 +51,16 @@ LOCK="$ROOT/agent_daily.lock"
 GRANTED="$ROOT/agent_granted_at"
 CHANNELS="$ROOT/agent_channels.txt"
 RECOVERED="$ROOT/agent_recovered.txt"
-MAX_ESCROW=9.99
+# The largest session the planner opens, and the size the grant that follows is tied to:
+# the faucet paid 19.0 after a session of 9.99 on 2026-12-11 and again on 2026-12-19,
+# about twice the settled escrow, although its formula is not published. 9.99 was one
+# grant of ten in a single session. It is 19.99 from the evening of 2026-12-19 with the
+# wallet owner's consent, to measure what a session of that size is paid. The fees of a
+# session that is not served do not depend on the escrow (2.26 FLOP at 100x); if the next
+# grant turns out not to be about twice the escrow, the session has cost about 1.9 against
+# the 8 that 9.99 gained. The amount of that grant is to be written down and the size set
+# again from it.
+MAX_ESCROW=19.99
 # Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8 FLOP): the escrow is only a cap, and
 # what earns is the compute a session buys. Several small sessions therefore earn more than
 # one large one, because every session's G_n adds up. 1.3 FLOP is the smallest published
