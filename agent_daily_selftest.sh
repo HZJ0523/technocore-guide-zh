@@ -102,15 +102,15 @@ set_pending ""
 # fee that leaves no room, while 4.5x plans the preferred size and a reading without a
 # multiplier is no read
 rm -f "$GRANTED"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":51.37275145631084}'; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":51.37275145631084}'; }
 pick_miners() { echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer"; }
 plan_session >/dev/null
 check "plan_session waits above the SDK fee ceiling" "$? $ESCROW" "4 "
 check "plan_session names the ceiling in its line" "$(tail -n 1 "$LOG" | python -I -c "import json,sys; print(json.load(sys.stdin)['result'])")" "multiplier_high"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014049","openFee":0.0458,"recoverFee":0.0682,"mult":4.5}'; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.0458,"recoverFee":0.0682,"mult":4.5}'; }
 plan_session >/dev/null
 check "plan_session plans a session under the fee ceiling" "$? $ESCROW" "0 1.299999"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682}'; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682}'; }
 plan_session >/dev/null
 check "plan_session treats a reading without a multiplier as no read" "$?" "2"
 # Which size comes first, and the one session a day above the ceiling (2026-12-18). The
@@ -127,10 +127,10 @@ check "refill_blocked passes after a settlement since the grant" "$(refill_block
 rm -f "$GRANTED"
 check "refill_blocked passes without the time of the grant" "$(refill_blocked; echo $?)" "1"
 printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
-pick_miners() { case "$1" in 19.989999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014049","openFee":0.0458,"recoverFee":0.0682,"mult":4.5}'; }
+pick_miners() { case "$1" in 49.999999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.0458,"recoverFee":0.0682,"mult":4.5}'; }
 : > "$LOG"; plan_session >/dev/null
-check "plan_session plans the large size first while the grant is blocked" "$? $ESCROW $FALLBACK" "0 19.989999 "
+check "plan_session plans the large size first while the grant is blocked" "$? $ESCROW $FALLBACK" "0 49.999999 "
 printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" > "$LOG"; plan_session >/dev/null
 check "plan_session plans the small size first once a session settled" "$? $ESCROW" "0 1.299999"
 pick_miners() { case "$1" in 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
@@ -139,14 +139,14 @@ check "plan_session falls back to the small size when no miner takes the large o
 # at 17x the one session a day is planned while the grant is blocked, as the large size or
 # not at all, and not any more once it was tried, after a settlement, or above
 # FALLBACK_MULTIPLIER
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014049","openFee":0.15,"recoverFee":0.23,"mult":17}'; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.15,"recoverFee":0.23,"mult":17}'; }
 plan_session >/dev/null
-check "plan_session takes the small size for nothing at 17x" "$? $ESCROW" "3 19.989999"
-pick_miners() { case "$1" in 19.989999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
+check "plan_session takes the small size for nothing at 17x" "$? $ESCROW" "3 49.999999"
+pick_miners() { case "$1" in 49.999999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 17x" "$? $ESCROW $FALLBACK" "0 19.989999 1"
+check "plan_session plans the one session a day at 17x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
 check "fallback_used before any try" "$(fallback_used)" "0"
-printf '{"ts": "%s", "step": "spend", "result": "fallback_try", "escrow": "19.989999"}\n' "$an_hour_ago" > "$LOG"
+printf '{"ts": "%s", "step": "spend", "result": "fallback_try", "escrow": "49.999999"}\n' "$an_hour_ago" > "$LOG"
 check "fallback_used counts a try of the last day" "$(fallback_used)" "1"
 plan_session >/dev/null
 check "plan_session waits at 17x once the session a day was tried" "$? $ESCROW" "4 "
@@ -156,24 +156,25 @@ printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\
 plan_session >/dev/null
 check "plan_session waits at 17x after a settlement since the grant" "$? $ESCROW" "4 "
 : > "$LOG"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":25}'; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":25}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 25x" "$? $ESCROW $FALLBACK" "0 19.989999 1"
+check "plan_session plans the one session a day at 25x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
 # up to the runtime's own cap (2026-12-19, evening: the local copy of the SDK was raised
 # from its 50x): fees 1.13 at 49.9x, 1.36 at 60x and 2.26 at 100x, so the wallet of that
-# day after its grant (25.16) carries the large session of 19.99 (MAX_ESCROW since the same
-# evening: the faucet paid twice the escrow twice); above the level nothing is planned
+# day after its grant carries the large session: the balance here leaves room for the
+# ceiling of 50 (MAX_ESCROW since 2026-12-20; it was 19.99 the evening before), and the
+# faucet pays twice the escrow; above the level nothing is planned
 : > "$LOG"; printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014057","openFee":0.4519,"recoverFee":0.6778,"mult":49.9}'; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.4519,"recoverFee":0.6778,"mult":49.9}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 49.9x" "$? $ESCROW $FALLBACK" "0 19.989999 1"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014057","openFee":0.543,"recoverFee":0.8136,"mult":60}'; }
+check "plan_session plans the one session a day at 49.9x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.543,"recoverFee":0.8136,"mult":60}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 60x" "$? $ESCROW $FALLBACK" "0 19.989999 1"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100}'; }
+check "plan_session plans the one session a day at 60x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 100x" "$? $ESCROW $FALLBACK" "0 19.989999 1"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100.01}'; }
+check "plan_session plans the one session a day at 100x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100.01}'; }
 plan_session >/dev/null
 check "plan_session waits above FALLBACK_MULTIPLIER" "$? $ESCROW" "4 "
 # the cap (2026-12-19, evening): after FALLBACK_MAX_PAID tries that cost money and no
@@ -185,7 +186,7 @@ printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\
 check "fallback_paid_count starts afresh after a settlement" "$(fallback_paid_count)" "0"
 printf '{"ts": "%s", "step": "spend", "result": "fallback_paid"}\n' "$an_hour_ago" "$an_hour_ago" "$an_hour_ago" > "$LOG"
 check "fallback_paid_count counts every paid try since the last settlement" "$(fallback_paid_count)" "3"
-state() { echo '{"free":25.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":99.13}'; }
+state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":99.13}'; }
 plan_session >/dev/null
 check "plan_session opens nothing more above the ceiling after three paid tries" "$? $ESCROW" "4 "
 check "plan_session names the paid tries in its line" "$(tail -n 1 "$LOG" | python -I -c "import json,sys; d=json.load(sys.stdin); print(d['result'], d['fallback_paid'])")" "multiplier_high 3"
@@ -201,7 +202,7 @@ check "the local SDK signs up to the daemon's level" "$(python -I -c "import sys
 do_spend_fake() {
   calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; : > "$LOG"
   local want=$1
-  plan_session() { ESCROW=19.989999; CANDIDATES='edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force
+  plan_session() { ESCROW=49.999999; CANDIDATES='edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force
 m6.flopminer.org|9.00|5GnV|https://m6.flopminer.org|qwen/qwen3-8b|force'; FREE=10; FALLBACK=$want; return 0; }
   spend_one() { echo "$2:${6:-}" >> "$calls"; return 1; }
   do_spend; local rc=$?
@@ -216,7 +217,7 @@ check "do_spend asks the next miner, with the long prompt, for any other session
 do_spend_paid_fake() {
   local spend_rc=$1 balance=$2
   : > "$LOG"
-  plan_session() { ESCROW=19.989999; CANDIDATES='edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force'; FREE=10; FALLBACK=1; return 0; }
+  plan_session() { ESCROW=49.999999; CANDIDATES='edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force'; FREE=10; FALLBACK=1; return 0; }
   spend_one() { return "$spend_rc"; }
   # not named after: do_spend reads the balance into a local of that name, and the fake
   # state would see that one instead of this value

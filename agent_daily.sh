@@ -58,9 +58,16 @@ RECOVERED="$ROOT/agent_recovered.txt"
 # wallet owner's consent, to measure what a session of that size is paid. The fees of a
 # session that is not served do not depend on the escrow (2.26 FLOP at 100x); if the next
 # grant turns out not to be about twice the escrow, the session has cost about 1.9 against
-# the 8 that 9.99 gained. The amount of that grant is to be written down and the size set
-# again from it.
-MAX_ESCROW=19.99
+# the 8 that 9.99 gained. The grant was 39.0 (2026-12-20 09:26 UTC), and the same rule read
+# on two public accounts: a grant is twice the escrow settled since the previous grant, up to
+# what is left of 100 in the previous 24 hours and at least 10, in whole FLOP. A cycle
+# therefore gains about the smaller of its settled spend and 50, less the fees, and anything
+# settled beyond 50 in one cycle is spent for nothing. So the ceiling is 50 from the
+# afternoon of 2026-12-20 with the wallet owner's consent, and fee_room keeps it to what the
+# balance can carry. The fees of a session do not depend on its escrow; what does grow with
+# it is the amount locked while the session runs, and for some twenty minutes when the miner
+# does not serve and the channel has to be timed out.
+MAX_ESCROW=50
 # Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8 FLOP): the escrow is only a cap, and
 # what earns is the compute a session buys. Several small sessions therefore earn more than
 # one large one, because every session's G_n adds up. 1.3 FLOP is the smallest published

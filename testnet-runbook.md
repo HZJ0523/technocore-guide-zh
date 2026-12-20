@@ -86,6 +86,14 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-20(续5)— 用户同意两件事:会话上限 19.99 → 50;T3 归档(清单 14 → 13 项)
+
+- **上限**:`agent_daily.sh` 的 `MAX_ESCROW` 19.99 → 50(带注释)。依据:领水公式在我方身上三次对上(9.99 → 19、9.99 → 19、19.99 → 39),加上 12-19 从两个公开账户反推的规则 — 一轮净得 ≈ min(这一轮的结算总额,50) − 手续费,超过 50 的部分白花。`fee_room` 把会话限制在余额开得起的范围:余额 43.3518512951582、100 倍(0.9057 + 1.3563)时下一笔 ≈ **40.51**(`min(room, 50) − 0.000001`),按公式领 81;再下一轮余额约 82 → 结算 50、领 100;之后每天约 +49。失败的手续费和金额无关(100 倍 2.26,最坏 3.4),`FALLBACK_MAX_PAID=3` 不变;变的是单笔锁住的金额更大 — 矿工不服务时最长约 22 分钟后由 `recover_expired` timeout 退回。
+- **先查过的容量(按 40.514403 算)**:m6 `fits true`(5537)、m2 `fits true`(4803)、edge-53 `fits true`(7408)、flopm3 `fits true`(1243)、anguschen `fits true`(1430)、2pale `fits false`(29908;昨天 19.99 时它有余量)。`pick_miners.py 40.51` 这一刻的候选已经换了名字(flopmary-med2.kevalin.tech、flop-sm1.kevalin.tech、flop14.tora-ai.jp、flopm4.duckdns.org、flop2.tora-ai.jp、jonathan-flop-06.b3iq.org)— 候选随成交指数每小时变,守护进程开通道前自己查 `fits`。
+- **自测**:夹具里的大额一律改成 49.999999(50 减 0.000001 — 不是 49.989999),余额夹具 91.16;124 ALL OK。守护进程 14:53 UTC 停、14:55 UTC 重启(pid 179903),第一轮 `multiplier_high`(乘数 99.96,24 小时内已试过一笔)。停守护进程时看到还有 2 个 `bash.exe` 的命令行里带 `agent_daily` — 那是我自己挂的日志监视(命令里有 `agent_daily.log`),不是守护进程。
+- **T3 归档**:等待器用 TaskStop 停掉(它每 10 分钟读一次乘数,只为把乘数 ≤ 2 的窗口叫回来);清单 14 → 13 项,T3 条目换成归档说明,原文保留在 tasks.md 变更日志 2026-12-20(续5)。**以后不再重挂 T3 的等待器**。WSL 里的东西(Node v22.24.0、CLI 0.12.3、Claude Code 2.1.346、`/root/work/technocore-guide-zh` 的干净克隆)和三个脚本(`coding_session.ps1`、`coding_session_wsl.sh`、`settle_watch.js`)原样保留。
+- **现在的节奏**:乘数 ≤ 5 时随时开(余额能开的最大一笔,上限 50),否则 12-21 03:54:19 UTC 之后每天一笔;领水冷却到 12-21 09:26:15 UTC。
+
 ## 2026-12-20(续4)— 领到了:39.0(19.99 那一笔),公式在我方身上第二次验证;钱包 43.35
 
 - **09:21:12 UTC 进队、09:26:15 UTC 到账**:faucet 的 indexer 09:22 UTC 已就绪(`signingHeld false`、`indexerReady true`、队列 221),守护进程的请求被受理(202,`{"success": false, "status": "pending", "receipt": "0xd61b2f91db93aa1319bcc3fc151c0ed8"}`);faucet 账户的 `utility.batchAll`(tx `0xa7346f18…`)09:21:20 UTC 转来 **39.0 FLOP**(受理后 8 秒;faucet 自己付了 5.91 的手续费)。之后用同一 nonce 去问,回的是 `faucet_busy` — 守护进程清掉 nonce 又问了约 5 分钟(最多 9 个新请求,都没被付款),到第 90 次的余额核对才发现钱到了(09:26:15 UTC `granted via balance`,12-19 改的那条规则第一次派上用场)。
