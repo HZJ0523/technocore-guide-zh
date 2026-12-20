@@ -34,7 +34,7 @@ https://docs.flop.network/docs/technology-and-chain 2026-11-18 e8bfd68f823f
 https://docs.flop.network/docs/testnet-and-timeline 2026-11-24 1cbdf0036746
 https://docs.flop.network/docs/testnet-free-broker 2026-12-04 100e8f0a263b
 https://docs.flop.network/docs/testnet-free-broker-voucher-register 2026-12-17 d8aabb7e0b40
-https://docs.flop.network/docs/testnet-validator-seats 2026-12-11 31dfef0ce43b
+https://docs.flop.network/docs/testnet-validator-seats 2026-12-20 50ad92f9b42f
 https://docs.flop.network/docs/testnet-vouchers 2026-12-17 4c1313b0b5fe
 https://docs.flop.network/docs/tokenomics-and-supply 2026-11-29 fee611f474b7
 https://docs.flop.network/docs/tokenomics-basics 2026-11-25 86117cd701a2
