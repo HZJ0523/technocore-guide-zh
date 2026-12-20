@@ -304,11 +304,24 @@ claim_step() {
            [ -z "$reason" ] && BUSY_MIN=$SLOW_BUSY_MIN
            log "{\"step\":\"claim\",\"result\":\"waiting\",\"reason\":\"$reason\",\"wait_seconds\":$NEXT_WAIT,\"nonce\":\"$nonce\",\"answer\":$out}"
          fi ;;
-    *) case "$out" in
-         *busy*|*Busy*|*transfer_failed*)   # nothing was paid; the next attempt signs a higher nonce
-           set_pending ""; CLAIM_RC=3 ;;
-         *) set_pending "$nonce"; CLAIM_RC=3   # unknown outcome: same nonce next time
-           log "{\"step\":\"claim\",\"result\":\"unknown\",\"nonce\":\"$nonce\",\"http\":$http,\"answer\":$out}" ;;
+    *) case "$reason" in
+         # The faucet could not serve the claim at all: signing_held while it cannot see the
+         # chain (2026-12-20 04:40 UTC onward), indexer_unavailable while its claim indexer is
+         # not ready (08:12 UTC the same day). Nothing was reserved, so the same request is
+         # asked again, after the wait the faucet names instead of every half minute. A busy
+         # queue answers retry_later as well and is not one of these: there the nonce may be
+         # recorded as failed, so the next attempt signs a higher one (Agent Guide).
+         signing_held|indexer_unavailable)
+           set_pending "$nonce"; CLAIM_RC=2
+           [ -z "$retry" ] && retry=60
+           NEXT_WAIT=$(( retry + 45 ))
+           log "{\"step\":\"claim\",\"result\":\"retry_later\",\"reason\":\"$reason\",\"wait_seconds\":$NEXT_WAIT,\"nonce\":\"$nonce\"}" ;;
+         *) case "$out" in
+              *busy*|*Busy*|*transfer_failed*)   # nothing was paid; the next attempt signs a higher nonce
+                set_pending ""; CLAIM_RC=3 ;;
+              *) set_pending "$nonce"; CLAIM_RC=3   # unknown outcome: same nonce next time
+                log "{\"step\":\"claim\",\"result\":\"unknown\",\"nonce\":\"$nonce\",\"http\":$http,\"answer\":$out}" ;;
+            esac ;;
        esac ;;
   esac
 }

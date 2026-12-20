@@ -86,6 +86,14 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-20(续3)— faucet 停签(`signing_held`),领水卡住;守护进程学会按它给的等待时间重试
+
+- **经过**:19.99 那笔结算后,冷却 04:27:35 UTC 结束;守护进程 04:40:14 UTC 起请求领水,到 07:06:42 UTC 共 240 次(`gave_up_for_now`):多数 `faucet_busy`,12 次 HTTP 503 `signing_held` — `{"success": false, "error": "The faucet is not signing grants right now (fence); nothing was reserved. Retry later", "reason": "signing_held", "action": "retry_later", "retryAfterSeconds": 60}`。
+- **faucet 当时的状态(`/limits`)**:`signingHeld: true`、`claimService.indexerReady: false`、`faucet.status: unknown`、`funded` / `balanceFlop` 空、`sponsor.miner.status: unknown`(`sponsor_unavailable`)、`sponsor.validator` 同、`faucet.agent.queue.accepting: false`;`/health`、`/chain` 回 503。只读后端 `testnet-reader.flop.network` 03:57 UTC 起一直 502;#4083(04:07 UTC)报官方信箱 502。官方 X 没有通告。读 faucet 状态字段的办法:`/limits` 里按关键词(`open`、`status`、`sign`、`fence`、`funded`…)把非数值字段扫一遍。
+- **改动**:`claim_step` 认两种回执 — `signing_held`、`indexer_unavailable`(08:12 UTC 出现:`{"success": false, "error": "Indexer unavailable; retry later", "reason": "indexer_unavailable", "action": "retry_later", "retryAfterSeconds": 60}`):保留 nonce,`CLAIM_RC=2`、`NEXT_WAIT = retryAfterSeconds + 45`(105 秒),日志记 `retry_later`(带 `reason`)。以前它们落进"结果未知"那一支,每 30 秒敲一次,240 次(2 小时 26 分)才歇一会。
+- **走过的弯路**:先只认 `signing_held`(07:10 UTC 重启);08:12 UTC 出现 `indexer_unavailable` 后放宽成"凡 `action: retry_later` 都保留 nonce",08:15 UTC 重启后第一问是 `{"result": "retry_later", "reason": "faucet_busy", "wait_seconds": 66}` — `faucet_busy` 的回包也带 `action: retry_later`,却被留住了 nonce,而 busy 之后应当换更大的 nonce(Agent Guide:队列满时会撤回未签名的 grant 并把该 nonce 记为失败)。立刻停掉(只发过这一个请求)、改回只认这两种、删掉留下的 `agent_state.json`(`{"pending_nonce": "1797754541575"}`)。自测 120 → 124 ALL OK(加了一条:带 `retry_later` 的 busy 仍然清 nonce)。08:18 UTC 重启(pid 149003),第一问 `indexer_unavailable`、等 105 秒。
+- **08:13 UTC faucet 的状态(`/limits`)**:`signingHeld: false`、`faucet.status: open`、funded、余额 56,462,785、`queue.accepting: true`、`/chain` 200,只剩 `claimService.indexerReady: false`(`/health` 仍 503;只读后端 503)。钱包 4.3518512951581965、nonce 45;indexer 一恢复,同一请求就会进队,应领 39。乘数 07:08 UTC 已降到 33 倍(gridnode-ops 的 regime 回到 `ok`)。
+
 ## 2026-12-20(续2)— 19.99 那一笔结算了(2pale,两分钟,开通道费 0.819);领水等冷却,应领 39;只读后端 502
 
 - **03:54:19 UTC `fallback_try`**:上一笔 03:51:27 满了 24 小时之后的第一轮。2pale `5FRXQa8pXNGn1HZaX6RBSHwgAR4KfUEZHzk8S79SSbYaAZWB`,`https://2pale-tin-avocet.boarders.com.br`,`qwen/qwen3-14b`,force,escrow 19.989999,短提示词。这一轮挑的是 2pale(昨天按 9.99 算容量时它 `fits false`,今天对 19.99 有余量、通道速率最高)。

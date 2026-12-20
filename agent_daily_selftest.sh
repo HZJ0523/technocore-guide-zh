@@ -79,6 +79,22 @@ check "claim_step forgets a busy nonce" "$CLAIM_RC $(pending_nonce)" "3 "
 rm -f "$GRANTED"; claim_once() { echo '{"http":429,"success":false,"reason":"address_cooldown","action":"retry_later","retryAfterSeconds":86251}'; }
 set_pending 1796887321236; claim_step
 check "claim_step reads address_cooldown as the grant" "$CLAIM_RC $(pending_nonce)$([ -f "$GRANTED" ] && echo granted)" "0 granted"
+# retry_later (2026-12-20): the faucet asks to come back later while it cannot serve a claim
+# (signing_held while it cannot see the chain, indexer_unavailable while its indexer is not
+# ready); nothing was reserved, so the request is asked again with the same nonce after the
+# faucet's own wait
+claim_once() { echo '{"http":503,"success":false,"error":"The faucet is not signing grants right now (fence); nothing was reserved. Retry later","reason":"signing_held","action":"retry_later","retryAfterSeconds":60}'; }
+set_pending 1797741609427; : > "$LOG"; claim_step
+check "claim_step waits out a held signer with the same nonce" "$CLAIM_RC $(pending_nonce) $NEXT_WAIT" "2 1797741609427 105"
+check "claim_step names the held signer in its line" "$(tail -n 1 "$LOG" | python -I -c "import json,sys; d=json.load(sys.stdin); print(d['result'], d['reason'], d['wait_seconds'])")" "retry_later signing_held 105"
+claim_once() { echo '{"http":503,"success":false,"error":"Indexer unavailable; retry later","reason":"indexer_unavailable","action":"retry_later","retryAfterSeconds":60}'; }
+set_pending 1797741609427; claim_step
+check "claim_step waits out a missing indexer the same way" "$CLAIM_RC $(pending_nonce) $NEXT_WAIT" "2 1797741609427 105"
+# a busy queue answers retry_later as well: it still forgets the nonce, as the Agent Guide says
+claim_once() { echo '{"http":503,"reason":"faucet_busy","error":"The claim queue is full","action":"retry_later","retryAfterSeconds":21}'; }
+set_pending 1797741609427; claim_step
+check "claim_step still takes a busy queue for a free retry" "$CLAIM_RC $(pending_nonce)$([ -f "$STATE" ] && echo kept)" "3 "
+set_pending ""
 # plan_session on faked readings (2026-12-12): the official SDK opens nothing above 50x from
 # runtime 1014049 and the CLI has no override (the local copy of the SDK has allowed the
 # runtime's 100x since the evening of 2026-12-19: see FALLBACK_MULTIPLIER), and the daemon
