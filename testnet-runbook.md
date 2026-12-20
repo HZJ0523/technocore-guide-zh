@@ -86,6 +86,13 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-20(续)— 全盘复查(03:35 UTC):清单仍 14 项;没有影响我方的新东西;建议把 T3 归档(待用户定)
+
+- **清单**:14 项,不增不删;没有可新增的每日项。
+- **想删的一项 — T3**:7 天没等到乘数 ≤ 2 的窗口;前两次赔 1.678 FLOP;结算成也只值约 0.0612 个 voucher,2 倍乘数下和手续费打平;主线一天挣 19–39 FLOP,和它抢同一个钱包。建议归档,等用户定。
+- **复核无变化**:`flop-labs/network` 只多了 cli v0.12.4 的发版提交,releases 12 个目录没有别的变化;org 8 个仓库;黄皮书 D-0559,新 issue #366(12-20 00:27 UTC,R3.4c 回答质量争议 — 提问帖);ecosystem-pulse Issue 15;sitemap 37;npm `tryflop` 0.2.2、`@flop-labs/pi` 0.3.9、`@flop-labs/contracts` 0.2.0,没有 agent-sdk / mcp / wallet。
+- **社区工具**:gridnode-ops `/api/plan?budget=25` 按 G_n 排(5 笔 × 4.96、两台矿工、预计 0.0049 voucher),不含领水公式,`/api/gas` regime `wait`;hayesfloptribe 292 台(14b 145、4b 131、8b 12;245 行里 110 行 `degraded`;字段有 `effSuccessRate6h`、`lowSettlePaused`、`gasPaused`、`feePaused`、`maxEscrowFlop`、`operator`,没有 worker 版本;我方 6 个候选里只有 anguschen 在册,6 小时成交率 89.4%);flopmesh rpc-health `DEGRADED`(MODERATE);trackingport 534 台,没有版本字段,直连矿工上仍没有 DeepSeek。
+
 ## 2026-12-20 — 新一天 03:15 UTC:守护进程连续跑了 22 小时没停;钱包 25.16;乘数仍 100 倍;npm 出了 cli 0.12.4(暂不升);#4050 把一笔失败的损失上限提到最坏 3.4
 
 - **T1**:守护进程(bash pid 22224)12-19 04:51 UTC 起一直在跑 — 上一个会话结束它又没有跟着停,24 小时没有停机,只有 `multiplier_high`(135 个读数,最低 73.8 倍,03:11 UTC 100 倍)。钱包 25.16086044511478、nonce 44、voucher 79.18168212、`open none`。链上 03:17 UTC:spec 1014057、campaign active、头 1,672,480 / finalized 1,672,478、miners 23,825、验证者 371(12-19 13:33 UTC 是 301)、四个开关/计数仍是基线、forceOpen 0.9057 / timeout 1.3563。下一笔 19.99 在 03:51 UTC 之后的第一轮;冷却 04:27 UTC 结束,按公式应领 39。
