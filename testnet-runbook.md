@@ -86,6 +86,14 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-20(续4)— 领到了:39.0(19.99 那一笔),公式在我方身上第二次验证;钱包 43.35
+
+- **09:21:12 UTC 进队、09:26:15 UTC 到账**:faucet 的 indexer 09:22 UTC 已就绪(`signingHeld false`、`indexerReady true`、队列 221),守护进程的请求被受理(202,`{"success": false, "status": "pending", "receipt": "0xd61b2f91db93aa1319bcc3fc151c0ed8"}`);faucet 账户的 `utility.batchAll`(tx `0xa7346f18…`)09:21:20 UTC 转来 **39.0 FLOP**(受理后 8 秒;faucet 自己付了 5.91 的手续费)。之后用同一 nonce 去问,回的是 `faucet_busy` — 守护进程清掉 nonce 又问了约 5 分钟(最多 9 个新请求,都没被付款),到第 90 次的余额核对才发现钱到了(09:26:15 UTC `granted via balance`,12-19 改的那条规则第一次派上用场)。
+- **这一笔的链上记录**:`computeChannel.forceOpen` tx `0xf033f223…`(03:54:43 UTC),escrow 19.989999 进托管账户,手续费 0.819010149956580663;settle `0xcc1c91dd…`(03:56 UTC,矿工提交);`agentVouchers` +0.00001358(679 G_n)。
+- **读数**:花 19.989999,领 **39.0** — `min(2 × 上一笔之后已结算,100 − 过去 24 小时已领)`、取整,在我方身上第二次验证(前两次都是 9.99 → 19)。这一轮(12-19 04:27 → 12-20 09:26)净 **+18.19**;钱包 **43.3518512951582**、nonce 45、voucher 79.1816957。
+- **现在的节奏**:冷却到 12-21 09:26:15 UTC;乘数 ≤ 5 时随时开 19.99 的常规会话,否则 12-21 03:54 UTC 之后每天一笔。上限放到 50 的提议仍待用户定 — 按公式,余额 43.35 时放到 50,下一笔约 41.5、领 83。
+- **小瑕疵(没改)**:进队之后被付款的那几秒里,守护进程还会多问几次;没有重复付款的风险(faucet 有按地址的冷却),最多多等 5 分钟才记成领到。只读后端 09:26 UTC 恢复(HTTP 200)。
+
 ## 2026-12-20(续3)— faucet 停签(`signing_held`),领水卡住;守护进程学会按它给的等待时间重试
 
 - **经过**:19.99 那笔结算后,冷却 04:27:35 UTC 结束;守护进程 04:40:14 UTC 起请求领水,到 07:06:42 UTC 共 240 次(`gave_up_for_now`):多数 `faucet_busy`,12 次 HTTP 503 `signing_held` — `{"success": false, "error": "The faucet is not signing grants right now (fence); nothing was reserved. Retry later", "reason": "signing_held", "action": "retry_later", "retryAfterSeconds": 60}`。
