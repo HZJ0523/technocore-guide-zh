@@ -86,6 +86,14 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-20(续2)— 19.99 那一笔结算了(2pale,两分钟,开通道费 0.819);领水等冷却,应领 39;只读后端 502
+
+- **03:54:19 UTC `fallback_try`**:上一笔 03:51:27 满了 24 小时之后的第一轮。2pale `5FRXQa8pXNGn1HZaX6RBSHwgAR4KfUEZHzk8S79SSbYaAZWB`,`https://2pale-tin-avocet.boarders.com.br`,`qwen/qwen3-14b`,force,escrow 19.989999,短提示词。这一轮挑的是 2pale(昨天按 9.99 算容量时它 `fits false`,今天对 19.99 有余量、通道速率最高)。
+- **03:56:20 UTC `settled`**:通道 `0x6a714987cdac636bfd0ebbb3a9f513b90547eadbb6a5e6c4115e6b18e6a112bc`(块 1,674,331 开;`sla`:`maxTurns` 1、`maxDuration` 1200;链上 `state` = `closed`,`lockedComputeConsumed` 0),settle `0xcc1c91dd444f104e22c5aa96d03f39196e201b9effc675fb3544b583c9445b98`。两分钟。
+- **账**:余额 25.16086044511478 → **4.3518512951581965**(付 19.989999 + 开通道手续费 **0.8190**,约 90.5 倍),nonce 45。链上 `agentVouchers` 79.18168212 → 79.18169570(+0.00001358 = 679 G_n × 2e-8)。`fallback_paid` 0 笔。
+- **领水**:冷却到 04:27:35 UTC;按公式应领 39(2 × 19.989999 取整)。到账后记金额。
+- **两个不灵的面**:只读后端 `testnet-reader.flop.network` 03:57 UTC 起一直回 HTTP 502(detail 和 list 都是;`channel_lookup.js --open` 这种时候会报 `open unknown`),这一笔的费用是从余额差算的;公共 RPC 有的节点对 `api.query.computeChannel.channels(id)` 报 `RPC-CORE: queryStorageAt … createType(Vec<StorageKey>) … Expected input with 32 bytes (256 bits), found 73 bytes`,换一个连接就好(4 次里 3 次成功)— 不是脚本的 bug。
+
 ## 2026-12-20(续)— 全盘复查(03:35 UTC):清单仍 14 项;没有影响我方的新东西;建议把 T3 归档(待用户定)
 
 - **清单**:14 项,不增不删;没有可新增的每日项。
