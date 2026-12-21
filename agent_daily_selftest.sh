@@ -305,6 +305,34 @@ unresolved_channels; check "unresolved_channels keeps an open channel and stops"
 printf '0xaaaa\n' > "$CHANNELS"
 remember_channel 0xaaaa; remember_channel 0xcccc; remember_channel 0xcccc
 check "remember_channel keeps each id once" "$(tr '\n' ' ' < "$CHANNELS")" "0xaaaa 0xcccc "
+# (2026-12-21) with a balance the line is "id free", once, the first balance it was given
+printf '0xaaaa\n' > "$CHANNELS"
+remember_channel 0xaaaa 1.99; remember_channel 0xdddd 2.5; remember_channel 0xdddd 3.5
+check "remember_channel keeps an id once, with its first balance" "$(tr '\n' ' ' < "$CHANNELS")" "0xaaaa 0xdddd 2.5 "
+check "live_channels names the closed channels on a third line" "$(printf 'channel 0xaaaa {"state":{"closed":null}}\nchannel 0xbbbb {"state":{"open":null}}\n' | live_channels | tr '\n' '|')" "0xbbbb|2|0xaaaa|"
+# settled_unseen (2026-12-21, 05:39 UTC: the CLI lost the RPC while it waited for a settlement
+# that the miner then submitted): a channel the chain holds as closed is recorded as settled
+# when the balance written next to its id has not moved, the escrow having been paid out; one
+# that got its escrow back is only forgotten; an unreadable balance keeps the list. The list
+# starts as "0xaaaa <recorded>" and "0xcccc" (the chain read and the state read are replaced
+# in a subshell)
+settled_unseen_fake() {
+  # not named live or closed: unresolved_channels reads the chain into locals of those names
+  local live_ids=$1 closed_ids=$2 balance=$3 recorded=$4
+  : > "$LOG"
+  printf '0xaaaa %s\n0xcccc\n' "$recorded" > "$CHANNELS"
+  state() { [ -n "$balance" ] && echo "{\"free\":\"$balance\"}" || echo '{}'; }
+  describe_channels() { printf '%s\n2\n%s\n' "$live_ids" "$closed_ids"; }
+  unresolved_channels; local rc=$?
+  echo "rc=$rc settled=$(grep -c '"result": "settled"' "$LOG") $([ -s "$CHANNELS" ] && echo "kept $(tr '\n' ' ' < "$CHANNELS")" || echo removed)"
+}
+check "unresolved_channels records a settlement the CLI lost" "$( settled_unseen_fake '' 0xaaaa 1.99 1.99 )" "rc=0 settled=1 removed"
+check "unresolved_channels records nothing when the escrow came back" "$( settled_unseen_fake '' 0xaaaa 42.44 1.99 )" "rc=0 settled=0 removed"
+check "unresolved_channels keeps the list when the balance cannot be read" "$( settled_unseen_fake '' 0xaaaa '' 1.99 )" "rc=2 settled=0 kept 0xaaaa 1.99 0xcccc "
+check "unresolved_channels forgets a closed id without a balance and keeps an open one" "$( settled_unseen_fake 0xaaaa 0xcccc 1.99 1.99 )" "rc=1 settled=0 kept 0xaaaa 1.99 "
+check "unresolved_channels forgets a closed id without a balance when nothing can be read" "$( settled_unseen_fake '' 0xaaaa '' '' )" "rc=0 settled=0 removed"
+out=$( printf 'channel 0xaaaa {"state":{"closed":null}}\nchannel 0xbbbb not on chain\n' | live_channels | tr '\n' '|' )
+check "live_channels leaves a channel that is not on chain out of both lists" "$out" "|2|0xaaaa|"
 # sweep_open (2026-12-18): the channels the reader backend lists as open go into the list,
 # once each; "open none" and "open unknown" add nothing. The read is replaced in subshells.
 out=$( node() { printf '%s\n' 'head 1' 'open none (7 channels opened in the latest 30 transactions, all closed)' 'open unknown (reader backend: reader 503)'; }; : > "$CHANNELS"; sweep_open; echo "rc=$? lines=$(wc -l < "$CHANNELS")" )
@@ -343,8 +371,8 @@ check "refused_24h counts a recovered session the miner never served" "$(refused
 printf '0xaaaa\n0xbbbb\n' > "$CHANNELS"
 rm -f "$CHANNELS"
 unresolved_channels; check "unresolved_channels passes without a list" "$?" "0"
-check "live_channels reads an open channel" "$(printf '%s\n' 'head 1' 'channel 0xaaaa {"state":{"open":null},"escrow":"1"}' | live_channels | tr '\n' ' ')" "0xaaaa 1 "
-check "live_channels reads a closed and a missing channel" "$(printf '%s\n' 'channel 0xaaaa {"state":{"closed":null}}' 'channel 0xbbbb not on chain' | live_channels | tr '\n' ' ')" " 2 "
+check "live_channels reads an open channel" "$(printf '%s\n' 'head 1' 'channel 0xaaaa {"state":{"open":null},"escrow":"1"}' | live_channels | tr '\n' ' ')" "0xaaaa 1  "
+check "live_channels reads a closed and a missing channel" "$(printf '%s\n' 'channel 0xaaaa {"state":{"closed":null}}' 'channel 0xbbbb not on chain' | live_channels | tr '\n' ' ')" " 2 0xaaaa "
 # expired_channel (2026-12-18): only a channel that is open, has no work locked and is at
 # least RECOVER_MARGIN blocks past the end of its lifetime names its last block. The chain
 # read is replaced in a subshell.

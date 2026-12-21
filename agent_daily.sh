@@ -415,9 +415,10 @@ with_capacity() {
   echo "$kept"
 }
 # live_channels <output of channel_lookup.js with ids>: prints the ids of the channels that
-# are still open, then the number of channels the output describes
+# are still open, then the number of channels the output describes, then (2026-12-21) the
+# ids of those the chain holds as closed
 live_channels() { python -I -c "import json,sys
-live=[]; seen=0
+live=[]; closed=[]; seen=0
 for line in sys.stdin:
     if not line.startswith('channel '): continue
     seen+=1
@@ -427,9 +428,10 @@ for line in sys.stdin:
     except Exception: live.append(head); continue
     state=d.get('state'); state=next(iter(state),'') if isinstance(state,dict) else str(state)
     if state!='closed': live.append(head)
+    else: closed.append(head)
 # written as bytes: a Windows text stream would end each line with a carriage return, and
 # the ids are written back to the list and compared with what was asked for
-sys.stdout.buffer.write((' '.join(live)+'\n'+str(seen)+'\n').encode())"; }
+sys.stdout.buffer.write((' '.join(live)+'\n'+str(seen)+'\n'+' '.join(closed)+'\n').encode())"; }
 # describe_channels <channel id>...: live_channels on what the chain holds for these ids
 describe_channels() { node "$ROOT/channel_lookup.js" "$@" 2>/dev/null | live_channels; }
 # unresolved_channels: 0 no channel of this daemon is waiting for a recovery, 1 one is
@@ -442,19 +444,55 @@ describe_channels() { node "$ROOT/channel_lookup.js" "$@" 2>/dev/null | live_cha
 # a check that waits for it holds the balance back for as long as the backend does. It
 # still lists what a killed run may have left behind (channel_lookup.js --open, daily check).
 unresolved_channels() {
-  local out live seen
+  local out live seen closed
   [ -s "$CHANNELS" ] || return 0
-  out=$(describe_channels $(tr '\n' ' ' < "$CHANNELS"))
-  live=$(echo "$out" | head -n 1); seen=$(echo "$out" | tail -n 1)
+  # a line of the list is the id, and for a channel the CLI named the free balance next to it
+  out=$(describe_channels $(cut -d' ' -f1 "$CHANNELS" | tr '\n' ' '))
+  live=$(echo "$out" | sed -n 1p); seen=$(echo "$out" | sed -n 2p); closed=$(echo "$out" | sed -n 3p)
   # a channel the RPC did not describe is not known to be closed
   [ "$seen" = "$(wc -l < "$CHANNELS")" ] || return 2
+  # A channel the chain holds as closed is recorded when it settled after the CLI lost it,
+  # and taken out of the list. A balance that cannot be read leaves the list as it is.
+  if [ -n "$closed" ]; then settled_unseen "$closed" || return 2; fi
   # A timeout was sent: the chain is read again, so that a channel it closed does not hold
   # spending back until the next cycle (thirty minutes).
   if [ -n "$live" ] && recover_expired $live; then sleep 30; unresolved_channels; return $?; fi
   [ -n "$live" ] || { rm -f "$CHANNELS"; return 0; }
-  printf '%s\n' $live > "$CHANNELS"
+  list_channels keep $live
   log "{\"step\":\"spend\",\"result\":\"channel_open\",\"channels\":\"$live\"}"
   return 1
+}
+# list_channels <keep|drop> <ids>: rewrites the list, keeping or dropping the lines whose
+# id is among those given, balance included
+list_channels() {
+  local mode="$1" id rest kept=; shift
+  while read -r id rest; do
+    case " $* " in
+      *" $id "*) [ "$mode" = keep ] && kept+="$id${rest:+ $rest}"$'\n' ;;
+      *) [ "$mode" = drop ] && kept+="$id${rest:+ $rest}"$'\n' ;;
+    esac
+  done < "$CHANNELS"
+  printf '%s' "$kept" > "$CHANNELS"
+}
+# settled_unseen <ids the chain holds as closed>: records the settlement of a channel the CLI
+# lost while it waited for it (2026-12-21, 05:39 UTC: RECONCILIATION_UNKNOWN, and the miner
+# settled 2 min 46 s later), so that it counts as settled and not as a paid try. The free
+# balance was written next to the id when the CLI named the channel, the escrow already gone
+# from the wallet: a closed channel whose balance has not moved since was paid out, one that
+# got its escrow back was refunded. An id without a balance (sweep_open) is only forgotten.
+# The ids are taken out of the list. 1 when a balance is to be read and it cannot be: then
+# the list is left as it is.
+settled_unseen() {
+  local now id free
+  grep -q -E '^0x[0-9a-fA-F]+ [0-9]' "$CHANNELS" 2>/dev/null || { list_channels drop "$@"; return 0; }
+  now=$(field free "$(state)"); [ -n "$now" ] || return 1
+  while read -r id free; do
+    case " $* " in *" $id "*) ;; *) continue ;; esac
+    if [ -n "${free:-}" ] && python -I -c "import sys; sys.exit(0 if abs(float(sys.argv[1]) - float(sys.argv[2])) < 0.5 else 1)" "$free" "$now"; then
+      log "{\"step\":\"spend\",\"result\":\"settled\",\"channel\":\"$id\",\"free\":\"$now\",\"recorded_free\":\"$free\",\"note\":\"seen on chain after the CLI lost it\"}"
+    fi
+  done < "$CHANNELS"
+  list_channels drop "$@"
 }
 # channel_on_chain <channel id>: 0 held by the chain, 1 known not to be, 2 the RPC did
 # not answer (then nothing is known)
@@ -523,9 +561,10 @@ except Exception: print('{\"code\": \"NO_OUTPUT\"}')")
   done
   [ "$sent" = 1 ]
 }
-# remember_channel <id>: an unresolved channel id is kept once in the list until
-# unresolved_channels has read the chain for it
-remember_channel() { grep -qxF "$1" "$CHANNELS" 2>/dev/null || echo "$1" >> "$CHANNELS"; }
+# remember_channel <id> [free balance]: an unresolved channel id is kept once in the list
+# until unresolved_channels has read the chain for it. With a balance the line is "id free"
+# (2026-12-21): settled_unseen reads it back.
+remember_channel() { grep -q -E "^$1( |\$)" "$CHANNELS" 2>/dev/null || { [ -n "${2:-}" ] && echo "$1 $2" || echo "$1"; } >> "$CHANNELS"; }
 # sweep_open: a run that was killed in the middle of a session leaves a channel that is in
 # no list, because spend_one names the channel only once the CLI has answered (2026-12-03:
 # 6.35 FLOP stayed locked for a day; 2026-12-11: 1.3 FLOP for 26 hours). At start the
@@ -570,7 +609,7 @@ except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
       if [ "$outcome" = confirmed ]; then return 3; fi
       # The recovery did not finish: remember the channel until the chain says it is closed
       # (2026-12-11: channel 0x4d1e45fe stayed open with 1.3 FLOP for a day).
-      remember_channel "$(field channel "$out")"
+      remember_channel "$(field channel "$out")" "$(field free "$(state)")"
       # A force-open the miner never acknowledged expires on chain and the escrow comes
       # back; once the CLI confirms that, the miner is given up. "Open submission
       # outcome unknown" means the CLI lost the RPC before the answer arrived: on
