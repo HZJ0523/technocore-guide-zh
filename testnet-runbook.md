@@ -86,6 +86,17 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-21(续)— 全盘复查(02:40 UTC):清单仍 13 项;黄皮书 D-0560 指向运行时 1014058(现有 SDK 认不到);公共 RPC 的 WebSocket 基本连不上
+
+- **清单**:13 项不变,没有要删的;四处并进现有条目(T1 每天读 RPC 的 WebSocket、S1 每天读黄皮书决议号、S3 加 1014058 的准备和 GitHub 的备用读法)。
+- **黄皮书 D-0560**(托管页的最大决议号 D-0559 → D-0560;镜像仓库没动):矿工校准改成直接的 BF16 GPU 探测,状态 CANDIDATE(1014058),矿工侧,agent 规则没变。
+  - **要做的准备**:已装的 SDK 0.17.2 是白名单(`dist/runtime-compatibility.js` 的 `SUPPORTED_SPEC_VERSIONS` 到 1014057)。运行时一升到 1014058,`session run` 和领水都会报 `Unsupported runtime spec version 1014058`,不签名、不花钱。**看到 `channel_state.js` 的 spec 变成 1014058 时**:①查 npm 有没有列出 1014058 的 `@flop-labs/sdk` / `cli`(看包里的 `runtime-compatibility.js`);②没有就等官方 X 点名版本;③升级 `E:\flop\cli` 后看 `fee-guard.js` 的 `DEFAULT_SDK_MAX_FEE_MULTIPLIER_RAW`,不是 100n 就重打补丁,再跑 `agent_daily_selftest.sh`。
+- **公共基础设施降级**:RPC 的 WebSocket 02:18–02:40 UTC 50 次升级请求 48 次被回 503(HTTP JSON-RPC 正常);只读后端 502;faucet `/health` 503 `degraded`、`claimService.indexerReady: false`、`sponsor.miner: low_balance`;守护进程 02:24 UTC 之后卡在 RPC 闸门(没读到链不占当天的名额)。
+  - **闸门卡住时的手动读法**(HTTP,不受影响):`curl -s -H 'content-type: application/json' -d '{"id":1,"jsonrpc":"2.0","method":"chain_getHeader","params":[]}' https://testnet.flop.network/`。
+  - **不要为了绕开它去用第三方的 RPC 签名**:SDK 按 RPC 给的元数据编码交易,来路不明的 RPC 能把调用换成别的(转给别人的地址),官方只有一个地址,没有备用的。
+- **没变的**:sitemap 37 个 URL;GitHub 组织 8 个仓库;`releases.json` `0059fb67b0ce`;npm cli 0.12.4 / sdk 0.17.2(其余包 pi 0.3.9、contracts 0.2.0、tclk 0.1.0 都旧);PyPI 0.7.2;docs 45 页;ecosystem-pulse Issue 15;X 没有新帖;搜索只有第三方空投指南站。
+- **生态**:trackingport 712 台(settling 606);hayesfloptribe 381 台;gridnode-ops 乘数 99.43、regime `wait`;flopmesh 累计结算 8,245,583 笔 / 123,784,489 FLOP,agent voucher 供应 113,552,043 / 1,824,562 户,区块奖励腿 0。
+
 ## 2026-12-21 — 新一天 01:48 UTC:守护进程停了 2h25m,已拉起;钱包 43.35;下一笔(约 40.51)等 03:54 UTC 之后;公共 RPC 的 WebSocket 在抖
 
 - **状态**:12-20 23:23 UTC 会话结束守护进程停,12-21 01:48 UTC 拉起(**2h25m**,日志 pid 246)。钱包 **43.3518512951582**、nonce 45、voucher 79.1816957、无未结通道 — 没花钱。乘数 100 倍(24 小时 `multiplier_high` 95 个读数,最低 63.4 倍,12-20 09:26 UTC)。链上 01:52 UTC:spec 1014057、campaign active、miners 24,129、验证者 437、四个开关/计数仍是基线、forceOpen 0.9057 / timeout 1.3562。
