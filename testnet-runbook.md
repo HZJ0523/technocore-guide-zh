@@ -86,6 +86,12 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-21(续4)— 用户同意:守护进程自己补记"CLI 没看见的结算"
+
+- **规则(06:15 UTC 起)**:CLI 说出通道号时,守护进程把当时的余额一并记进 `agent_channels.txt`(行格式 `通道 id 余额`)。之后读到这个通道在链上已关闭:余额和记下的一样(差 < 0.5 FLOP)= escrow 付给了矿工 = 结算 → 补记一行 `settled`(带 `note: seen on chain after the CLI lost it`);余额回升了 = 退款 → 只忘掉;读不到余额 → 保留清单,这一轮不花。
+- **效果**:下面(续3)里那种日志(`fallback_try` → `failed` `RECONCILIATION_UNKNOWN` → `fallback_paid` → `stopped`)之后,下一轮自动多一行 `settled`,付费尝试计数归零,领水判断正确。在那之前发生的那一笔是手动补的。
+- **调试守护进程的函数时不要 `source` 整个 `agent_daily.sh`**:它没有"只在直接运行时才跑"的保护,`source` 等于真跑一轮(06:10:52 UTC 我踩过一次,那一轮没花钱)。只用自测的办法:`source <(sed -n '1,/^# ---------------------------------------------------------------- main/p' agent_daily.sh | sed '$ d')`。
+
 ## 2026-12-21(续3)— 本机代理断线一小时;05:36 UTC 开了约 40.51 那一笔,矿工 05:41:49 UTC 结算;CLI 没看见,`settled` 手动补上
 
 - **经过**:02:59:50 UTC 起守护进程卡在一次读链上(读链的脚本没有超时);04:05–05:31 UTC 本机代理(v2rayN / xray)上游不通,官方主机全部连不上;05:31 UTC 恢复,05:36:09 UTC 开通道(flop-sm1.kevalin.tech,qwen3-4b,escrow 40.514403,手续费 0.8465),矿工 05:41:49 UTC 结算(`aggregateGn` 298)。钱包 1.9909968486331968、nonce 46。
@@ -93,7 +99,7 @@
 - **看到这种日志时怎么核对**(都只读):
   1. 通道关没关:`node E:\flop\channel_lookup.js <通道 id>`(WS 不稳时多试几次),`state` 是 `closed` 就是结束了。
   2. 是结算还是退款:`https://testnet-reader.flop.network/api/accounts/<矿工 ss58>/transactions` 里找 `settle computeChannel`,再读 `/api/transactions/<hash>` 看 `Settled`(`minerPaid`、`aggregateGn`、`cooperative`)。余额没有回升 = escrow 付给了矿工 = 结算;回升了 = 退款。
-  3. 结算了就手动补一行(在 `agent_daily.log` 末尾追加,格式同守护进程的 `settled` 行,`ts` 用链上时间,加 `"note"` 写明是手动补的):
+  3. 06:15 UTC 起守护进程自己补记(见(续4));只有在那之前发生的才需要手动补 — 在 `agent_daily.log` 末尾追加,格式同守护进程的 `settled` 行,`ts` 用链上时间,加 `"note"` 写明是手动补的:
      `{"ts": "<结算时间>Z", "step": "spend", "result": "settled", "miner": "<ss58>", "via": "force", "escrow": <金额>, "channel": "0x…", "settle_tx": "0x…", "aggregateGn": <G_n>, "note": "appended by hand …"}`
      不补的后果:这一笔算成"花过钱的失败"(付费尝试 1 / 3),并且守护进程以为上一笔领水之后还没有结算。追加不用停守护进程。
 - **代理断线时**:守护进程停在哪一轮就停在那里,网络回来自己接着跑,不花钱;用户看 v2rayN 的节点即可,不要替用户动代理。
