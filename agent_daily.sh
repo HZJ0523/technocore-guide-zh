@@ -626,7 +626,8 @@ try:
 except OSError: pass
 print(n)" "$LOG" 2>/dev/null || echo 0; }
 # fallback_used: the sessions opened above the fee ceiling during the last 24 hours, from
-# the log (a fallback_try line each). An unreadable log counts as none.
+# the log (a fallback_try line each, less a fallback_unused line for each try that left no
+# channel and cost nothing, 2026-12-21). An unreadable log counts as none.
 fallback_used() { python -I -X utf8 -c "import datetime,json,sys
 since=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=24)).strftime('%Y-%m-%dT%H:%M:%SZ')
 n=0
@@ -634,9 +635,11 @@ try:
     for line in open(sys.argv[1],encoding='utf-8',errors='replace'):
         try: d=json.loads(line)
         except Exception: continue
-        if d.get('result')=='fallback_try' and d.get('ts','')>=since: n+=1
+        if d.get('ts','')<since: continue
+        if d.get('result')=='fallback_try': n+=1
+        if d.get('result')=='fallback_unused': n-=1
 except OSError: pass
-print(n)" "$LOG" 2>/dev/null || echo 0; }
+print(max(n,0))" "$LOG" 2>/dev/null || echo 0; }
 # fallback_paid_count: the sessions opened above the fee ceiling since the last settled
 # session that cost money (a fallback_paid line each, written by do_spend when the balance
 # moved during the try), from the log. Every settled line starts the count afresh. An
@@ -799,6 +802,13 @@ do_spend() {
             log "{\"step\":\"spend\",\"result\":\"fallback_paid\",\"free\":\"${after:-NA}\"}"
           fi
         fi
+        # A try that left no channel and cost nothing (answer 1, and the balance read and
+        # unchanged) does not use up the day's single try: fallback_used takes it back, and
+        # the next cycle may try again (2026-12-21: the public RPC refused 37 of 38
+        # WebSocket connections, and such a try would have cost the day). The other answers
+        # count as before.
+        [ "$rc" -eq 1 ] && [ -n "$after" ] && python -I -c "import sys; sys.exit(0 if abs(float(sys.argv[1]) - float(sys.argv[2])) < 1e-9 else 1)" "$FREE" "$after" \
+          && log "{\"step\":\"spend\",\"result\":\"fallback_unused\"}"
         [ "$rc" -eq 3 ] && { SKIP="$SKIP $miner"; rc=1; }
         break
       fi

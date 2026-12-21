@@ -152,6 +152,15 @@ plan_session >/dev/null
 check "plan_session waits at 17x once the session a day was tried" "$? $ESCROW" "4 "
 printf '{"ts": "%s", "step": "spend", "result": "fallback_try"}\n' "$(date -u -d '30 hours ago' '+%Y-%m-%dT%H:%M:%SZ')" > "$LOG"
 check "fallback_used leaves an old try out" "$(fallback_used)" "0"
+# a try that left no channel and cost nothing is taken back (fallback_unused, 2026-12-21):
+# it does not use up the day's single try, and the session a day is planned again
+printf '{"ts": "%s", "step": "spend", "result": "fallback_try"}\n{"ts": "%s", "step": "spend", "result": "fallback_unused"}\n' "$an_hour_ago" "$an_hour_ago" > "$LOG"
+check "fallback_used takes back a try that cost nothing" "$(fallback_used)" "0"
+plan_session >/dev/null
+check "plan_session plans the session a day again after a try that cost nothing" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+printf '{"ts": "%s", "step": "spend", "result": "fallback_unused"}\n' "$an_hour_ago" > "$LOG"
+check "fallback_used stays at zero for a take-back without its try" "$(fallback_used)" "0"
+printf '{"ts": "%s", "step": "spend", "result": "fallback_try"}\n' "$an_hour_ago" > "$LOG"
 printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" > "$LOG"
 plan_session >/dev/null
 check "plan_session waits at 17x after a settlement since the grant" "$? $ESCROW" "4 "
@@ -213,7 +222,9 @@ check "do_spend asks one miner, with the short prompt, for the session a day" "$
 check "do_spend asks the next miner, with the long prompt, for any other session" "$( do_spend_fake '' )" "rc=1 miners=5GbT: 5GnV: tries=0"
 # do_spend marks the session a day as paid when the balance moved while it ran, and not
 # when nothing was signed or the session settled (the planner, the spend and the state
-# read are replaced in a subshell; 10 is the balance the planner read)
+# read are replaced in a subshell; 10 is the balance the planner read). A try that left no
+# channel and cost nothing is taken back (fallback_unused, 2026-12-21); one that left a
+# channel unresolved (2) or was recovered (3) is not.
 do_spend_paid_fake() {
   local spend_rc=$1 balance=$2
   : > "$LOG"
@@ -223,13 +234,15 @@ do_spend_paid_fake() {
   # state would see that one instead of this value
   state() { echo "{\"free\":\"$balance\"}"; }
   do_spend
-  echo "paid=$(grep -c fallback_paid "$LOG")"
+  echo "paid=$(grep -c fallback_paid "$LOG") unused=$(grep -c fallback_unused "$LOG")"
 }
-check "do_spend marks the session a day as paid when the balance moved" "$( do_spend_paid_fake 1 7.5 )" "paid=1"
-check "do_spend leaves the session a day unpaid when nothing was signed" "$( do_spend_paid_fake 1 10 )" "paid=0"
-check "do_spend leaves the session a day unpaid on a rounding difference" "$( do_spend_paid_fake 1 10.0000000001 )" "paid=0"
-check "do_spend counts a try whose balance cannot be read as paid" "$( do_spend_paid_fake 1 '' )" "paid=1"
-check "do_spend marks nothing when the session settled" "$( do_spend_paid_fake 0 7.5 )" "paid=0"
+check "do_spend marks the session a day as paid when the balance moved" "$( do_spend_paid_fake 1 7.5 )" "paid=1 unused=0"
+check "do_spend takes back the session a day when nothing was signed" "$( do_spend_paid_fake 1 10 )" "paid=0 unused=1"
+check "do_spend takes back the session a day on a rounding difference" "$( do_spend_paid_fake 1 10.0000000001 )" "paid=0 unused=1"
+check "do_spend counts a try whose balance cannot be read as paid" "$( do_spend_paid_fake 1 '' )" "paid=1 unused=0"
+check "do_spend marks nothing when the session settled" "$( do_spend_paid_fake 0 7.5 )" "paid=0 unused=0"
+check "do_spend does not take back a try that left a channel unresolved" "$( do_spend_paid_fake 2 10 )" "paid=0 unused=0"
+check "do_spend does not take back a recovered channel" "$( do_spend_paid_fake 3 10 )" "paid=0 unused=0"
 # spend_one passes -ShortPrompt when its sixth argument says so (the CLI call is replaced
 # in a subshell and its arguments are written to a file)
 out=$( calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"

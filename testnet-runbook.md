@@ -86,6 +86,14 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-21(续2)— 用户同意:每天那一笔,没花钱、没留通道的不再占当天的名额
+
+- **规则(02:48 UTC 起)**:"每天那一笔"(`fallback_try`)结束后,`spend_one` 的回答是 1(链上没有通道)、余额读到了且没变 → 再记一行 `fallback_unused`,不占当天的名额,下一轮(10 分钟后)可以再开。`fallback_used` = `fallback_try` − `fallback_unused`(不小于 0)。
+- **照旧算的**:余额变了(`fallback_paid`,自上一笔结算满 3 笔停)、通道未决(回答 2)、开了没服务已退回(回答 3)、余额读不到(按花钱算)。
+- **日志怎么读**:`fallback_try` 后面跟 `fallback_unused` = 没花钱的空试(RPC 没连上、没有空闲报价、SDK 拒签之类);跟 `fallback_paid` = 花了钱;跟 `settled` = 结算。`python -I fee_summary.py` 的 `acted` 行三项都会列出来。
+- **背景**:公共 RPC 的 WebSocket 12-20 15:34 UTC 起间歇不通(#4138、#4099),12-21 02:18–02:40 UTC 50 次升级请求 48 次被回 503;原来的规则下,连不上 RPC 的那一次会白占当天的一笔。
+- **自测** 124 → 129 ALL OK;pyright 0 errors;ruff 通过。守护进程 02:46 UTC 停、02:48 UTC 重启。
+
 ## 2026-12-21(续)— 全盘复查(02:40 UTC):清单仍 13 项;黄皮书 D-0560 指向运行时 1014058(现有 SDK 认不到);公共 RPC 的 WebSocket 基本连不上
 
 - **清单**:13 项不变,没有要删的;四处并进现有条目(T1 每天读 RPC 的 WebSocket、S1 每天读黄皮书决议号、S3 加 1014058 的准备和 GitHub 的备用读法)。
@@ -102,7 +110,7 @@
 - **状态**:12-20 23:23 UTC 会话结束守护进程停,12-21 01:48 UTC 拉起(**2h25m**,日志 pid 246)。钱包 **43.3518512951582**、nonce 45、voucher 79.1816957、无未结通道 — 没花钱。乘数 100 倍(24 小时 `multiplier_high` 95 个读数,最低 63.4 倍,12-20 09:26 UTC)。链上 01:52 UTC:spec 1014057、campaign active、miners 24,129、验证者 437、四个开关/计数仍是基线、forceOpen 0.9057 / timeout 1.3562。
 - **下一笔**:上一笔(`fallback_try`)是 12-20 03:54:19 UTC 开的,24 小时没到,所以 01:50、02:10 UTC 两轮都是 `multiplier_high`。约 40.51 的那一笔在 **03:54:19 UTC 之后的第一轮**(守护进程每 10 分钟一轮,约 04:00 UTC);乘数 ≤ 5 时随时开。结算后按公式应领 81(2 × 40.51 取整;上一笔 39 是 12-20 09:21 UTC 领的,冷却到 09:26:15 UTC,那时它已出 24 小时窗口,上限是整个 100)。
 - **公共 RPC 的 WebSocket 在抖(新)**:`wss://testnet.flop.network` 的升级请求 02:18–02:22 UTC 18 次里 17 次被 Cloudflare 回 **503**(同一地址的 HTTP JSON-RPC 每次都通),SDK 的 WsProvider 0/6;01:50–01:55 UTC 3 次里 2 次连上。#4138(12-21 02:08 UTC)报 12-20 15:34 UTC 起回 404;#4099 的评论(12-20 23:18 UTC)报间歇掉线、会话超时。没有备用地址。
-  - **对守护进程的影响**:RPC 闸门没读到就 2 分钟后再看(不占名额);但进了 `fallback_try` 之后连不上、没签名的那一笔照样算当天的尝试(`fallback_try` 在开之前就记,`fallback_used` 数它),而且失败后余额读不到会记成 `fallback_paid`。一句话:RPC 抖的时候,这一笔可能白等一天。最坏的花费不变(没签名 = 0;签了没服务 = 2.26–3.4,满 3 笔停)。
+  - **对守护进程的影响**:RPC 闸门没读到就 2 分钟后再看(不占名额);但进了 `fallback_try` 之后连不上、没签名的那一笔照样算当天的尝试(`fallback_try` 在开之前就记,`fallback_used` 数它),而且失败后余额读不到会记成 `fallback_paid`。一句话:RPC 抖的时候,这一笔可能白等一天。 **02:48 UTC 起已改**:没花钱、没留通道的那一次记 `fallback_unused`,不占当天的名额(见(续2))。最坏的花费不变(没签名 = 0;签了没服务 = 2.26–3.4,满 3 笔停)。
   - **手动核对**:`curl -s -o /dev/null -w '%{http_code}\n' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' https://testnet.flop.network/` — 101 是通,503 / 404 是被拒。
 - **其余读数**:faucet 规则没变、状态字段都正常(`signingHeld: false`、`indexerReady: true`、`status: open`、排队 18);docs 45 页没变;npm 仍 cli 0.12.4(不升),network 仓库 HEAD 没动(`ba36c917`);网关 9 个模型;本地 100 倍补丁在。`sv` 135 条全是验证者 / 运营方入驻。S6 没有新帖。新 issue 见 tasks.md(#4138、#4099、#4132、#4089、#4115、#4112 与我方有关)。
 

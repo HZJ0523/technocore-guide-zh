@@ -20,7 +20,8 @@
 #             whether the daemon was running at the low and how low it got.
 #   acted     grants, settlements, failed sessions and the sessions opened above the
 #             fee ceiling (fallback_try, 2026-12-18) logged in the period, with those
-#             of them that cost money (fallback_paid, 2026-12-19)
+#             of them that cost money (fallback_paid, 2026-12-19) and those that left
+#             no channel and cost nothing (fallback_unused, 2026-12-21)
 #   off       gaps longer than 15 minutes that end in a start line (the daemon was not
 #             running), and the age of the last line; a gap that follows a grant is
 #             counted from the end of the claim cooldown, which the daemon sleeps through
@@ -98,7 +99,7 @@ def main() -> None:
         print("multiplier %d readings, lowest %.1fx at %s UTC, last %.1fx at %s UTC (nothing is opened above %sx)" % (
             len(highs), low["multiplier"], stamp(low["at"]), highs[-1]["multiplier"], stamp(highs[-1]["at"]), multiplier_ceiling))
     print("acted    " + " ".join("%s %d" % (kind, sum(1 for row in period if row.get("result") == kind))
-                                 for kind in ("granted", "settled", "failed", "fallback_try", "fallback_paid")))
+                                 for kind in ("granted", "settled", "failed", "fallback_try", "fallback_paid", "fallback_unused")))
     granted = [row["at"] for row in rows if row.get("result") == "granted"]
     for before, after in zip(rows, rows[1:]):
         span = (after["at"] - before["at"]).total_seconds()
