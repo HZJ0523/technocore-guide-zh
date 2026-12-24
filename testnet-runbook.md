@@ -86,6 +86,14 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-24 — 新一天 07:55 UTC:守护进程停了 73h38m;运行时 1014058 → CLI 升到 0.13.0;矿工区块奖励上线(M5 触发)
+
+- **状态**:守护进程 12-21 06:17 UTC 之后随会话停了 **73h38m**(12-22、12-23 没有会话,那笔应领的 81 一直没领),07:55 UTC 拉起,08:05:51 UTC 因升级 CLI 重启(日志 pid 1402)。钱包 **1.9909968486331968**、nonce 46、voucher 79.18170166、无未结通道。链上:spec **1014058**、乘数 100、forceOpen 0.9107 / timeout 1.3921。faucet 规则没变,`signingHeld: true`。
+- **升级做法(以后 spec 再变照这个来)**:①`node channel_state.js --quick` 看 spec;②查 npm:`@flop-labs/cli` 的最新版、它的依赖和 release notes(要写明认新 spec);③停守护进程;④新建 `E:\flop\cli.new`,放只含 `"@flop-labs/cli": "<版本>"` 的 `package.json`,`npm install --no-audit --no-fund`(12-24 用了 18 秒、121 个包);⑤确认 `cli.new/node_modules/@flop-labs/sdk/dist/runtime-compatibility.js` 的 `max` 不低于链上 spec;⑥`mv cli/node_modules cli/node_modules.bak-<旧版本>`,把新的 `node_modules`、`package.json`、`package-lock.json` 换进 `cli`,删 `cli.new`;⑦重打 100 倍补丁:`cli\node_modules\@flop-labs\sdk\dist\compute-channel\fee-guard.js` 的 `50n` → `100n`(带注释和原文件 sha256);⑧`bash agent_daily_selftest.sh`(137 ALL OK)、`node channel_state.js --quick`、`node channel_lookup.js --open`、`node cli/node_modules/@flop-labs/cli/dist/cli.js --version`;⑨启动守护进程,看第一轮领水和会话;跑通后删备份。**不要 `source` 整个 `agent_daily.sh` 来调试。**
+- **这次装的是**:CLI 0.13.0 / SDK 0.18.0 / client 0.3.0(补丁后的 `fee-guard.js` sha256 `a6acf24d7aeb4a9279c9011f3f8feaaf347fa60b824f8f0c759d917879e5d103`);旧的一份在 `cli/node_modules.bak-0.12.3`,新 CLI 跑通第一笔领水和会话后可以删。SDK 0.19.0(12-23)有破坏性改动,没装。
+- **矿工区块奖励上线(M5 触发)**:从块 1,729,879(12-21 00:42 UTC)起,每 86,400 块(约 33 小时)一期,每块 96、矿工分 75%,按期内合作结算核实的 G_n 分,期末自动分发并铸 MinerBlockReward voucher(主网按矿工池兑换,25% 可用、其余靠挖矿解锁,兑换率活动结束才知道)。第 17 期:1,661 台矿工有额度,`totalPeriodGn` 9,650.7 亿;我方 12-21 用过的 flop-sm1 有 5,749 万 G_n ≈ 367 个 voucher / 期。每 G_n 的区块奖励 voucher 约是推理 tariff 的 320 倍。未知:池子大小、兑换口径、新矿工的流量、主网价格。矿工侧校准问题很多(#4380、#4394 等)。**如果我方自己开矿工,agent 线必须把它排除出 `pick_miners.py`。** 要不要做完整的租卡评估,等用户定。
+- **其余读数**:docs 46 页(新页 `deepseek`;容量改由签名的 GPU 测量决定);黄皮书决议号 D-0562;releases.json `559d56f2c2f7`(miner-worker 0.1.865,模型 18 个);KV 笔记 08:06:30 UTC 已刷(12-31 前再刷);RPC 的 WebSocket 6/6 通;GitHub 匿名限额被同出口 IP 占满时改读网页(issue 列表的 JSON 嵌在页面源码里);X 主页读不到时用搜索 + 新闻转述。和我方有关的 issue:#4382、#4393(faucet 的续领回执和实际转账对不上)、#4395(余额 0.87 的死锁)、#4401 / #4398 / #4396(块是满的,不带 tip 的开通道会过期 — 开不成是不花钱的空试)。
+
 ## 2026-12-21(续4)— 用户同意:守护进程自己补记"CLI 没看见的结算"
 
 - **规则(06:15 UTC 起)**:CLI 说出通道号时,守护进程把当时的余额一并记进 `agent_channels.txt`(行格式 `通道 id 余额`)。之后读到这个通道在链上已关闭:余额和记下的一样(差 < 0.5 FLOP)= escrow 付给了矿工 = 结算 → 补记一行 `settled`(带 `note: seen on chain after the CLI lost it`);余额回升了 = 退款 → 只忘掉;读不到余额 → 保留清单,这一轮不花。
