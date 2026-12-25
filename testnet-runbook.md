@@ -86,6 +86,11 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-25(续)— 全盘复查(02:10 UTC):S6 降为周频并入 W3;清单 13 项不变
+
+- 每日项:T1、S1、S2、S3、S5。S6(X + 新闻)连续 8 次无产出,降为周频并入 W3(每周搜索最近一周新闻 + 试读 `x.com/flop_labs`)。没有新增每日项。
+- 新东西:network #4403–#4444(42 条;agent 侧 #4422、#4421、#4432、#4435、#4417、#4418、#4404、#4403、#4409、#4416,无官方回复);黄皮书仓库 #371、#372,托管页未变;flop-labs 组织 8 个仓库(无新的);tag 未变;trackingport 1,703、hayesfloptribe 1,030、flopmesh agent 供应 113.83M;网关 8 个模型;sitemap 37;npm / PyPI 未变;KV 笔记还在。
+
 ## 2026-12-25 — 新一天 01:46 UTC:守护进程停了 15h51m,已拉起;faucet 从 12-24 00:00 UTC 起几乎停付(#4422),仍在停签
 
 - **状态**:守护进程 12-24 09:54 UTC 之后随会话停了 **15h51m**(12-24 08:05–09:54 UTC 那 1h50m 一直在领水,150 次都是 `signing_held` / busy,领到 0 次),01:46:48 UTC 拉起(日志 pid 1845)。钱包 **1.9909968486331968**、nonce 46、voucher 79.18170166、无未结通道(只读后端 503 → `open unknown`,nonce 没动)。链上 01:54 UTC:头 1,946,303、spec 1014058、campaign active、乘数 100、forceOpen 0.9107 / timeout 1.3921、miners 28,070、验证者 541、四个开关/计数仍是基线、`blockRewards.totalMinerRewards` 打印成十六进制(≈12,441,600)。faucet 01:48 UTC:规则没变,`signingHeld: true`、`accepting: false`、`indexerReady: true`、`pendingGrants` 1,411 → 5、余额 104,002,173,`/health` `status: degraded`。守护进程 01:52:05、01:53:55 UTC 两问都是 `signing_held`(同一 nonce `1798163521334`)。RPC 的 WebSocket 3/3 通;规则页与 faucet 规则哈希不变;docs 46 页不变;releases.json `559d56f2c2f7` 不变;npm 不变。
