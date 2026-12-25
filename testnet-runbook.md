@@ -86,6 +86,12 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-25 — 新一天 01:46 UTC:守护进程停了 15h51m,已拉起;faucet 从 12-24 00:00 UTC 起几乎停付(#4422),仍在停签
+
+- **状态**:守护进程 12-24 09:54 UTC 之后随会话停了 **15h51m**(12-24 08:05–09:54 UTC 那 1h50m 一直在领水,150 次都是 `signing_held` / busy,领到 0 次),01:46:48 UTC 拉起(日志 pid 1845)。钱包 **1.9909968486331968**、nonce 46、voucher 79.18170166、无未结通道(只读后端 503 → `open unknown`,nonce 没动)。链上 01:54 UTC:头 1,946,303、spec 1014058、campaign active、乘数 100、forceOpen 0.9107 / timeout 1.3921、miners 28,070、验证者 541、四个开关/计数仍是基线、`blockRewards.totalMinerRewards` 打印成十六进制(≈12,441,600)。faucet 01:48 UTC:规则没变,`signingHeld: true`、`accepting: false`、`indexerReady: true`、`pendingGrants` 1,411 → 5、余额 104,002,173,`/health` `status: degraded`。守护进程 01:52:05、01:53:55 UTC 两问都是 `signing_held`(同一 nonce `1798163521334`)。RPC 的 WebSocket 3/3 通;规则页与 faucet 规则哈希不变;docs 46 页不变;releases.json `559d56f2c2f7` 不变;npm 不变。
+- **faucet 几乎停付(#4422)**:付款每笔带 5 FLOP tip、有效期 1,024 块;块满时先服务最早过期的交易,1,024 块的付款排到最后;付款一笔一笔签。链上付款数 12-23 21:00–24:00 607 笔 → 12-24 00:00–05:00 86 → 05:00–16:00 47 → 16:00–20:23 22。等 faucet 自己恢复,不改任何东西。
+- **其他新 issue**:#4421(offer 开通道在 100 倍下 `offer open outcome unknown`,CLI 0.12.2 / SDK 0.18.0,没扣费)、#4432(买方周报:结算约 60%、无回复约 25%、失败或未知约 10%,escrow 中位约半小时退回)、#4435(结算中通道在 challengeEnd 后仍锁着;timeout 费高于 escrow)。没有官方回复。
+
 ## 2026-12-24 — 新一天 07:55 UTC:守护进程停了 73h38m;运行时 1014058 → CLI 升到 0.13.0;矿工区块奖励上线(M5 触发)
 
 - **状态**:守护进程 12-21 06:17 UTC 之后随会话停了 **73h38m**(12-22、12-23 没有会话,那笔应领的 81 一直没领),07:55 UTC 拉起,08:05:51 UTC 因升级 CLI 重启(日志 pid 1402)。钱包 **1.9909968486331968**、nonce 46、voucher 79.18170166、无未结通道。链上:spec **1014058**、乘数 100、forceOpen 0.9107 / timeout 1.3921。faucet 规则没变,`signingHeld: true`。
