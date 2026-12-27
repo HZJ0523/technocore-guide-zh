@@ -86,6 +86,13 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-27(续)— 用户同意带 tip:SDK 的可选补丁、守护进程的改动、第一笔试跑
+
+- **本地 SDK 补丁(不入库,重装 CLI 后要重打)**:`E:\flop\cli\node_modules\@flop-labs\sdk\dist\transaction-signer.js` 的 `signAndSend` — `FLOP_LOCAL_TIP`(FLOP)设了就带 tip,并按 `FLOP_LOCAL_ERA`(默认 32)块签名;原文件 sha256 `92b996525f6d88c60ce6847e82e5cd90241017370088aaba0ecb09e193323554`。CLI 的 `session run` 走 SDK 的 `runDirectSession` → `FlopChainSubmitter.submitTransaction` → `watch-transaction.js` → 这个 `signAndSend`,会话里 agent 的每一笔(forceOpen、timeout、expireForceOpen、forceSettle)都经过它。自测有两条直接跑这个模块。官方 SDK 带 tip 时(看 npm 的发行说明、#4398)换回官方版并撤掉它。
+- **守护进程**:`TIP_FLOP=0.12`、`TIP_ERA=32`;`fee_room` 多扣两个 tip;`expired_channel` / `recover_expired` 处理 `pendingAck`(`expireForceOpen`)和 `open`(`timeout`),都带 tip;迟到的开通道记 `fallback_paid`;`settled_unseen` 跳过自己恢复过的通道;`cli_json` 读 CLI 的回答。自测 151 ALL OK。
+- **第一笔试跑(13:46:44–14:05:36 UTC,守护进程单轮)**:第一次开通道 32 块内没进块(过期,免费);第二次 74 秒进块(块 2,064,012,通道 `0xf9b8ee386771a12dabe80cb6a2e3abf5fd19fd4d7ce2b2f725ee7c71dbfa8ce1`,手续费 + tip 0.971137446565,nonce 49,钱包 → 30.327436009803197)。矿工 `5Fnq2AyPWLRitK…`(mg71.stardragonfantasy.cfd,qwen3-4b;链上结算 1,374 笔、forceOpen 过期 127 次)没有 ack,通道停在 `pendingAck`(ackDeadline 2,064,609);CLI 等了 12 分 53 秒放弃。CLI 的回答没读出来(链上库的日志行带花括号排在 JSON 前面)→ 通道号丢了,所以补了 `cli_json`;通道那一行是手动写进 `agent_channels.txt` 的(余额 30.327436009803197),14:11:48 UTC 拉起的守护进程会在 ackDeadline 之后的下一轮自己发 `expireForceOpen`。
+- **每天读一次**:`node E:\flop\block_tips.js 15` — 不带 tip 的能不能进块、最低 tip 是多少。
+
 ## 2026-12-27 — 新一天 12:32 UTC:81 领到了;链上不带 tip 的交易进不了块;迟到进块的通道手动加 tip 恢复(钱包 81.29857245636819);守护进程已停
 
 - **状态**:钱包 **81.29857245636819**、nonce 48、voucher 79.18170166、无未结通道。**81 领到了**(12-25 06:15:56 UTC 进队,回执 `0xd42bf5e4f526868b8823017dd6db6ff4`;06:21:01 UTC `granted via balance`),钱包 1.99 → 82.9909968486332;冷却到 12-26 06:21 UTC(已过),但这一笔之后没有结算,faucet 不会再给。

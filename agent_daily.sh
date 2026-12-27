@@ -160,6 +160,23 @@ FALLBACK_MULTIPLIER=100
 # when the multiplier is low again. A try that signed nothing leaves the balance as it was
 # and does not count.
 FALLBACK_MAX_PAID=3
+# The tip the agent's own transactions carry, in FLOP, and the lifetime they are signed for,
+# in blocks (2026-12-27, with the wallet owner's consent). Since 2026-12-25 every signed
+# extrinsic in the finalized blocks carries a tip: 1,685 of 1,685 in the 15 blocks read at
+# 12:44 UTC that day, the lowest 0.044 on a forceOpen and 0.0692 on a timeout
+# (flop-labs/network#4398, #4567). The official SDK signs without one, so the opens of
+# 2026-12-25 either expired in the pool or, once, landed after the CLI had given them up
+# (channel 0xf80ae94d: its escrow stayed in pendingAck for two days). A tip past a small
+# amount buys no more priority (#4361), and among those at the top the pool takes the
+# transaction that expires first (#4422): on 2026-12-27 opens valid for 32 blocks had
+# waited a median of 5 to 15 blocks and those valid for 64 a median of 37 to 48, longer
+# than the 120 s the CLI waits for an inclusion. A tip is paid on top of the fee whatever
+# the fee multiplier: fee_room holds back two, one for the open and one for the recovery.
+# The session gets the tip through FLOP_LOCAL_TIP, read by a local change in the SDK's
+# transaction-signer.js (a reinstall of the CLI removes it; the self-test runs that module
+# and looks for it).
+TIP_FLOP=0.12
+TIP_ERA=32
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -200,6 +217,25 @@ try:
     for k in sys.argv[1].split('.'): d=d[k]
     print('' if d is None else d if isinstance(d,(str,int,float)) else json.dumps(d))
 except Exception: print('')" "$1" "$2"; }
+# cli_json: the answer of the official CLI, read from everything it printed, as one JSON
+# line. The CLI prints one pretty-printed object, and the chain library's logger prints its
+# own lines to the same stream before or after it, braces included. The answer is the last
+# object that starts a line and parses; text without one is reported as NO_OUTPUT with its
+# tail (2026-12-27, 14:05 UTC: a line with a brace came first, the first brace to the last
+# was read as the answer, and the channel the CLI named was not remembered).
+cli_json() { python -I -c "import json,re,sys
+t=sys.stdin.read()
+starts=[m.start() for m in re.finditer(r'(?m)^\{', t)][-6:]
+ends=[m.start() for m in re.finditer(r'\}', t)][-6:]
+obj=None
+for j in reversed(ends):
+    for i in reversed(starts):
+        if i<j:
+            try: o=json.loads(t[i:j+1])
+            except Exception: continue
+            if isinstance(o,dict): obj=o; break
+    if obj is not None: break
+print(json.dumps(obj) if obj is not None else json.dumps({'code':'NO_OUTPUT','message':t[-600:]}))"; }
 now_ms() { python -I -c "import time; print(int(time.time()*1000))"; }
 # state: wallet balance, finalized lag, the chain's fee multiplier and the fees of an open
 # and of a recovery, as JSON; {} when the RPC does not answer
@@ -217,11 +253,13 @@ spendable() { python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - $RESE
 # 2026-12-05, agents whose grant went whole into the escrow could not pay the timeout and
 # their channels stayed locked (flop-labs/network#2793, #2856, #2867). Missing fees count
 # as unaffordable. Since 2026-12-07 fees above MAX_FEES pass when the room is at least
-# MIN_ESCROW plus FEE_SAFETY times MAX_FEES (see MAX_FEES).
+# MIN_ESCROW plus FEE_SAFETY times MAX_FEES (see MAX_FEES). Since 2026-12-27 two tips
+# (TIP_FLOP) are held back with the fees, one for the open and one for the recovery; the
+# ceiling is still read on the fees alone.
 fee_room() { python -I -c "import sys
 free, opening, recovery = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
 fees = opening + recovery
-room = free - 0.01 - $FEE_SAFETY * fees
+room = free - 0.01 - $FEE_SAFETY * (fees + 2 * $TIP_FLOP)
 floor = $MIN_ESCROW if fees <= $MAX_FEES else $MIN_ESCROW + $FEE_SAFETY * $MAX_FEES
 print('%.6f' % room)
 sys.exit(0 if room >= floor else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
@@ -481,14 +519,18 @@ list_channels() {
 # from the wallet: a closed channel whose balance has not moved since was paid out, one that
 # got its escrow back was refunded. An id without a balance (sweep_open) is only forgotten.
 # The ids are taken out of the list. 1 when a balance is to be read and it cannot be: then
-# the list is left as it is.
+# the list is left as it is. A channel the daemon has recovered (its id is in
+# agent_recovered.txt) got its escrow back and is only forgotten: at a low multiplier the
+# fees and tips of its open and of its recovery stay within 0.5 FLOP, and its balance alone
+# would read as a settlement (2026-12-27).
 settled_unseen() {
   local now id free
   grep -q -E '^0x[0-9a-fA-F]+ [0-9]' "$CHANNELS" 2>/dev/null || { list_channels drop "$@"; return 0; }
   now=$(field free "$(state)"); [ -n "$now" ] || return 1
   while read -r id free; do
     case " $* " in *" $id "*) ;; *) continue ;; esac
-    if [ -n "${free:-}" ] && python -I -c "import sys; sys.exit(0 if abs(float(sys.argv[1]) - float(sys.argv[2])) < 0.5 else 1)" "$free" "$now"; then
+    if [ -n "${free:-}" ] && ! grep -qxF "$id" "$RECOVERED" 2>/dev/null \
+      && python -I -c "import sys; sys.exit(0 if abs(float(sys.argv[1]) - float(sys.argv[2])) < 0.5 else 1)" "$free" "$now"; then
       log "{\"step\":\"spend\",\"result\":\"settled\",\"channel\":\"$id\",\"free\":\"$now\",\"recorded_free\":\"$free\",\"note\":\"seen on chain after the CLI lost it\"}"
     fi
   done < "$CHANNELS"
@@ -502,12 +544,15 @@ channel_on_chain() {
   case "$line" in ''|*'error'*) return 2 ;; *'not on chain') return 1 ;; esac
   return 0
 }
-# expired_channel <channel id>: the last block of the channel's lifetime and its escrow in
-# FLOP, when the channel is open, has no work locked and the head is at least
-# RECOVER_MARGIN blocks past that block; nothing otherwise (closed, still within its
+# expired_channel <channel id>: the last block of the channel's lifetime, its escrow in FLOP
+# and the call that closes it, when the channel is open, has no work locked and the head is
+# at least RECOVER_MARGIN blocks past that block; nothing otherwise (closed, still within its
 # lifetime, work delivered, a read that did not answer). channel_lookup.js prints the head
 # it read and the chain's record of the channel: state, openedAt, sla.maxDuration,
-# lockedComputeConsumed and escrow.
+# lockedComputeConsumed and escrow. A channel the miner acknowledged ends with openedAt +
+# maxDuration and is closed by timeout. A force-open the miner never acknowledged is in
+# pendingAck until its ackDeadline and is closed by expireForceOpen (2026-12-25: channel
+# 0xf80ae94d, landed after the CLI had given it up, stayed there for two days).
 expired_channel() {
   node "$ROOT/channel_lookup.js" "$1" 2>/dev/null | python -I -c "import json,sys
 head = None
@@ -519,11 +564,15 @@ for line in sys.stdin:
             c = json.loads(line.split(' ', 2)[2])
             state = c.get('state')
             if isinstance(state, dict): state = next(iter(state), None)
-            if state != 'open' or int(c.get('lockedComputeConsumed') or 0) != 0: break
-            deadline = int(c['openedAt']) + int(c['sla']['maxDuration'])
+            if int(c.get('lockedComputeConsumed') or 0) != 0: break
+            if state == 'pendingAck':
+                deadline = int(c['state']['pendingAck']['ackDeadline']); call = 'expireForceOpen'
+            elif state == 'open':
+                deadline = int(c['openedAt']) + int(c['sla']['maxDuration']); call = 'timeout'
+            else: break
             escrow = str(c.get('escrow') or '0')
             escrow = int(escrow, 16) if escrow.startswith('0x') else int(escrow.split()[0])
-            if head is not None and head - $RECOVER_MARGIN >= deadline: print(deadline, escrow / 1e18)
+            if head is not None and head - $RECOVER_MARGIN >= deadline: print(deadline, escrow / 1e18, call)
         except Exception: pass
 "
 }
@@ -539,25 +588,43 @@ for line in sys.stdin:
 # multiplier is the whole balance locked while the multiplier stays high for days: 9.99 is
 # recovered at 0.68 of fee at 50x, 1.3 at 0.023 is not (1.36 against 1.3 at 100x). A
 # multiplier or a fee that was not read counts as too high.
+# Since 2026-12-27 the call is the one expired_channel names, timeout or expireForceOpen,
+# and it carries TIP_FLOP and is signed for TIP_ERA blocks (see TIP_FLOP): an untipped
+# expireForceOpen was not included within 180 s that day, and the same call with the tip
+# was included at once. A channel whose open landed after the CLI had given it up cost the
+# fee of that open although do_spend took the try for free (fallback_unused: the balance
+# had not moved when it looked). The free balance written next to such an id is the one of
+# before the open, so the escrow is missing from the wallet while the channel lives; a
+# channel the CLI had opened has the balance of after the open next to its id, and do_spend
+# counted it. The first kind is counted as a paid try (a fallback_paid line) when the daemon
+# closes it; an id without a balance (sweep_open) is counted as well.
 recover_expired() {
-  local id deadline escrow mult fee answer sent=0 s
+  local id line deadline escrow call mult fee free recorded answer sent=0 s
   s=$(state); mult=$(field mult "$s"); fee=$(field recoverFee "$s"); [ -n "$mult" ] || return 1
+  free=$(field free "$s")
   for id in "$@"; do
     grep -qxF "$id" "$RECOVERED" 2>/dev/null && continue
-    deadline=$(expired_channel "$id"); [ -n "$deadline" ] || continue
-    escrow=${deadline#* }; deadline=${deadline% *}
+    line=$(expired_channel "$id"); [ -n "$line" ] || continue
+    call=${line##* }; escrow=${line#* }; escrow=${escrow% *}; deadline=${line% * }; deadline=${deadline% *}
     if ! python -I -c "import sys
 multiplier = float(sys.argv[1])
 sys.exit(0 if multiplier <= $MAX_MULTIPLIER else (0 if float(sys.argv[2]) >= 3 * float(sys.argv[3]) else 1))" "$mult" "$escrow" "$fee"; then
-      log "{\"step\":\"recover\",\"result\":\"fee_high\",\"channel\":\"$id\",\"multiplier\":$mult}"
+      log "{\"step\":\"recover\",\"result\":\"fee_high\",\"channel\":\"$id\",\"call\":\"$call\",\"multiplier\":$mult}"
       continue
     fi
     echo "$id" >> "$RECOVERED"
-    answer=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/channel_recover.ps1" -Call timeout -ChannelId "$id" 2>&1 | tr -d '\r' | grep -m1 '"ok"' | python -I -c "import json,sys
+    recorded=$(awk -v id="$id" '$1 == id { print $2; exit }' "$CHANNELS" 2>/dev/null)
+    answer=$(FLOP_TIP=$TIP_FLOP FLOP_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/channel_recover.ps1" -Call "$call" -ChannelId "$id" 2>&1 | tr -d '\r' | grep -m1 '"ok"' | python -I -c "import json,sys
 try: print(json.dumps({k: v for k, v in json.load(sys.stdin).items() if k in ('ok', 'code', 'at', 'txHash', 'message')}))
 except Exception: print('{\"code\": \"NO_OUTPUT\"}')")
-    log "{\"step\":\"recover\",\"channel\":\"$id\",\"deadline\":$deadline,\"escrow\":$escrow,\"multiplier\":$mult,\"answer\":$answer}"
-    case "$answer" in *'"ok": true'*) sent=1 ;; esac
+    log "{\"step\":\"recover\",\"channel\":\"$id\",\"call\":\"$call\",\"deadline\":$deadline,\"escrow\":$escrow,\"multiplier\":$mult,\"tip\":$TIP_FLOP,\"answer\":$answer}"
+    case "$answer" in
+      *'"ok": true'*)
+        sent=1
+        if [ -z "$recorded" ] || python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - float(sys.argv[2]) >= float(sys.argv[3]) / 2 else 1)" "$recorded" "${free:-0}" "$escrow"; then
+          log "{\"step\":\"spend\",\"result\":\"fallback_paid\",\"channel\":\"$id\",\"note\":\"its open landed after the CLI gave it up; the daemon closed it\"}"
+        fi ;;
+    esac
   done
   [ "$sent" = 1 ]
 }
@@ -592,10 +659,9 @@ spend_one() {
   local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome look short=
   [ "${6:-}" = short ] && short=-ShortPrompt
   for tries in 1 2 3; do
-    out=$(powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" $short 2>&1 | tr -d '\r' | python -I -c "import json,sys
-t=sys.stdin.read(); i=t.find('{'); j=t.rfind('}')
-try: print(json.dumps(json.loads(t[i:j+1])))
-except Exception: print(json.dumps({'code':'NO_OUTPUT','message':t[-200:]}))")
+    # every transaction of the session carries the tip and the short lifetime of TIP_FLOP,
+    # read by the SDK's transaction-signer.js (2026-12-27)
+    out=$(FLOP_LOCAL_TIP=$TIP_FLOP FLOP_LOCAL_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" $short 2>&1 | tr -d '\r' | cli_json)
     if [ -n "$(field settle_tx "$out")" ]; then
       log "{\"step\":\"spend\",\"result\":\"settled\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"channel\":\"$(field channel "$out")\",\"settle_tx\":\"$(field settle_tx "$out")\"}"
       return 0

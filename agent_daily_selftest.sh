@@ -25,6 +25,16 @@ check "field on non-JSON" "$(field http 'not json')" ""
 n='{"diagnostics":{"failure":{"stage":"acknowledgement"},"recovery":{"outcome":"confirmed"}},"channel":null}'
 check "field nested" "$(field diagnostics.recovery.outcome "$n")" "confirmed"
 check "field null" "$(field channel "$n")" ""
+# cli_json (2026-12-27): the CLI's answer is the last object that starts a line. The chain
+# library's logger prints its own lines to the same stream before or after it, braces
+# included: at 14:05 UTC that day a line with a brace came first, the answer read as
+# NO_OUTPUT and the channel the CLI named was not remembered.
+check "cli_json reads a pretty-printed answer" "$(printf '%s\n' '{' '  "ok": false,' '  "channel": "0xaaaa"' '}' | cli_json)" '{"ok": false, "channel": "0xaaaa"}'
+check "cli_json reads an answer after a logger line" "$(printf '%s\n' '2026-12-27 22:00:37          API-WS: disconnected from wss://testnet.flop.network: 1006:: Abnormal Closure' '{' '  "ok": false,' '  "channel": "0xaaaa",' '  "diagnostics": {' '    "failure": {"stage": "acknowledgement"}' '  }' '}' | cli_json)" '{"ok": false, "channel": "0xaaaa", "diagnostics": {"failure": {"stage": "acknowledgement"}}}'
+check "cli_json leaves out text with braces before and after the answer" "$(printf '%s\n' 'error {"code":1}' '{' '  "ok": false,' '  "message": "a } b",' '  "channel": "0xaaaa"' '}' '2026-12-27 22:00:37   RPC-CORE: call {"id":2} failed' | cli_json)" '{"ok": false, "message": "a } b", "channel": "0xaaaa"}'
+check "cli_json reads a compact answer" "$(printf '%s\n' '{"ok":true,"settle_tx":"0x11"}' | cli_json)" '{"ok": true, "settle_tx": "0x11"}'
+check "cli_json reports text without an object" "$(printf '%s\n' 'nothing here' | cli_json)" '{"code": "NO_OUTPUT", "message": "nothing here\n"}'
+
 set_pending 1700000000000
 check "pending nonce stored" "$(pending_nonce)" "1700000000000"
 set_pending ""
@@ -32,24 +42,28 @@ check "pending nonce cleared" "$(pending_nonce)" ""
 check "state file removed" "$([ -f "$STATE" ] && echo yes || echo no)" "no"
 check "spendable above minimum" "$(spendable 4.11 && echo yes || echo no)" "yes"
 check "spendable below reserve" "$(spendable 4.0 && echo yes || echo no)" "no"
-check "fee_room holds fees back" "$(fee_room 20 0.5 0.9)" "18.240000"
+# since 2026-12-27 two tips (TIP_FLOP each) are held back with the fees: a transaction
+# without a tip is not included. The ceiling is still read on the fees alone. The numbers
+# are those of the earlier checks less 1.25 x 0.24: 20 - 0.01 - 1.25 x (1.4 + 0.24) = 17.94
+check "fee_room holds fees and tips back" "$(fee_room 20 0.5 0.9)" "17.940000"
 check "fee_room enough for a session" "$(fee_room 20 0.5 0.9 >/dev/null && echo yes || echo no)" "yes"
 check "fee_room too small for a session" "$(fee_room 5 0.9 1.6 >/dev/null && echo yes || echo no)" "no"
 # a wallet left with about 9.6 FLOP after a failed session can still open one and so earn the
-# settled payment the faucet wants (2026-12-06): room 9.6 - 0.01 - 1.25 x 2.5 = 6.465
-check "fee_room lets a smaller session through" "$(fee_room 9.6 0.9 1.6)" "6.465000"
+# settled payment the faucet wants (2026-12-06): room 9.6 - 0.01 - 1.25 x (2.5 + 0.24) = 6.165
+check "fee_room lets a smaller session through" "$(fee_room 9.6 0.9 1.6)" "6.165000"
 check "fee_room without fees is unaffordable" "$(fee_room 20 >/dev/null && echo yes || echo no)" "no"
 check "fee_room refuses fees above the ceiling on a small balance" "$(fee_room 9.6 1.4 1.3 >/dev/null && echo yes || echo no)" "no"
 # above the ceiling a session is opened only when losing its fees still leaves a 3.5-FLOP
 # session at the ceiling (2026-12-07): the room must then be at least 3.5 + 1.25 x 2.6
-check "fee_room lets a full grant pay fees above the ceiling" "$(fee_room 20 2.0 1.0)" "16.240000"
+check "fee_room lets a full grant pay fees above the ceiling" "$(fee_room 20 2.0 1.0)" "15.940000"
 check "fee_room refuses 211x even on a full grant" "$(fee_room 12.1767238206876676 1.7623334966214175 3.0920581451000997 >/dev/null && echo yes || echo no)" "no"
-# the claim gate on the exact numbers of 2026-12-06 00:38 UTC (room 9.03), 2026-12-05 23:26 UTC
+# the claim gate on the numbers of 2026-12-06 00:38 UTC (room 9.03), 2026-12-05 23:26 UTC
 # (fees 2.65, room 8.85; refused by the ceiling until 2026-12-07), 2026-12-06 01:30 UTC (fees
-# 3.69, room 7.55; the same) and 2026-12-06 04:23 UTC (fees 4.85, room 6.10; too much)
-check "claim_room lets a claim through at 95x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.8740513221950523,"recoverFee":1.6363269995533436}' 2>/dev/null)" "9.028751"
-check "claim_room lets a claim through at 115x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.9411395074684251,"recoverFee":1.709041247754791}' 2>/dev/null)" "8.853998"
-check "claim_room lets a claim through at 161x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890922909225,"recoverFee":2.386527029833978}' 2>/dev/null)" "7.548079"
+# 3.69, room 7.55; the same) and 2026-12-06 04:23 UTC (fees 4.85, room 6.10; too much),
+# each less the two tips held back since 2026-12-27
+check "claim_room lets a claim through at 95x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.8740513221950523,"recoverFee":1.6363269995533436}' 2>/dev/null)" "8.728751"
+check "claim_room lets a claim through at 115x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.9411395074684251,"recoverFee":1.709041247754791}' 2>/dev/null)" "8.553998"
+check "claim_room lets a claim through at 161x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890922909225,"recoverFee":2.386527029833978}' 2>/dev/null)" "7.248079"
 check "claim_room waits at 211x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.7623334966214175,"recoverFee":3.0920581451000997}' >/dev/null && echo yes || echo no)" "no"
 check "claim_room without a balance waits" "$(claim_room '{}' >/dev/null && echo yes || echo no)" "no"
 # the faucet takes claims asynchronously since 2026-12-09: only an answer that carries a paid
@@ -205,6 +219,20 @@ rm -f "$GRANTED"; : > "$LOG"
 # be refused before signing
 sdk_ceiling=$(sed -n 's/^export const DEFAULT_SDK_MAX_FEE_MULTIPLIER_RAW = \([0-9]*\)n \* FEE_MULTIPLIER_SCALE;.*/\1/p' cli/node_modules/@flop-labs/sdk/dist/compute-channel/fee-guard.js 2>/dev/null)
 check "the local SDK signs up to the daemon's level" "$(python -I -c "import sys; print('yes' if sys.argv[1] and float(sys.argv[1]) >= float(sys.argv[2]) else 'no')" "${sdk_ceiling:-}" "$FALLBACK_MULTIPLIER")" "yes"
+# the local SDK tips the transactions it submits and signs them for FLOP_LOCAL_ERA blocks
+# when FLOP_LOCAL_TIP is set (2026-12-27), and signs as before without it: a transaction
+# without a tip was no longer included. The SDK's own signer module is run on a fake
+# extrinsic and on both kinds of account (a keypair and an external signer).
+sdk_signer='file:///E:/flop/cli/node_modules/@flop-labs/sdk/dist/transaction-signer.js'
+sdk_submit() { node --input-type=module -e "
+import { signAndSend } from '$sdk_signer';
+const seen = [];
+const tx = { signAndSend: (...args) => seen.push(args.slice(1).map((a) => typeof a === 'function' ? 'cb' : JSON.stringify(a, (_k, v) => typeof v === 'bigint' ? v.toString() + 'n' : v)).join(' ')) };
+const cb = () => {};
+signAndSend(tx, { address: '5' }, cb); signAndSend(tx, { address: '5', signer: {} }, cb);
+console.log(seen.join('|'));" 2>/dev/null; }
+check "the local SDK tips and shortens what it submits when FLOP_LOCAL_TIP is set" "$(export FLOP_LOCAL_TIP=0.12 FLOP_LOCAL_ERA=32; sdk_submit)" '{"tip":"120000000000000000n","era":32} cb|{"tip":"120000000000000000n","era":32,"signer":{}} cb'
+check "the local SDK hands the library an empty option set without FLOP_LOCAL_TIP" "$(unset FLOP_LOCAL_TIP FLOP_LOCAL_ERA; sdk_submit)" '{} cb|{"signer":{}} cb'
 # do_spend asks one miner, with the short prompt, for the session a day above the fee
 # ceiling, and the next miner, with the long one, for any other session (the planner and
 # the spend are replaced in subshells)
@@ -243,13 +271,14 @@ check "do_spend counts a try whose balance cannot be read as paid" "$( do_spend_
 check "do_spend marks nothing when the session settled" "$( do_spend_paid_fake 0 7.5 )" "paid=0 unused=0"
 check "do_spend does not take back a try that left a channel unresolved" "$( do_spend_paid_fake 2 10 )" "paid=0 unused=0"
 check "do_spend does not take back a recovered channel" "$( do_spend_paid_fake 3 10 )" "paid=0 unused=0"
-# spend_one passes -ShortPrompt when its sixth argument says so (the CLI call is replaced
-# in a subshell and its arguments are written to a file)
+# spend_one passes -ShortPrompt when its sixth argument says so, and the tip to every call
+# (2026-12-27; the CLI call is replaced in a subshell and what it is given is written to
+# a file)
 out=$( calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"
-  powershell() { echo "$*" >> "$calls"; echo '{"ok":true,"settle_tx":"0x11","channel":"0xaaaa"}'; }; log() { :; }
+  powershell() { echo "FLOP_LOCAL_TIP=${FLOP_LOCAL_TIP:-none} FLOP_LOCAL_ERA=${FLOP_LOCAL_ERA:-none} $*" >> "$calls"; echo '{"ok":true,"settle_tx":"0x11","channel":"0xaaaa"}'; }; log() { :; }
   spend_one 1.3 5HHA https://m10.flopmesh.com 0x4f8f offer short; spend_one 1.3 5HHA https://m10.flopmesh.com 0x4f8f offer
-  echo "short=$(grep -c -- '-ShortPrompt' "$calls") calls=$(wc -l < "$calls")"; rm -f "$calls" )
-check "spend_one passes -ShortPrompt only when told" "$out" "short=1 calls=2"
+  echo "short=$(grep -c -- '-ShortPrompt' "$calls") calls=$(wc -l < "$calls") tipped=$(grep -c "^FLOP_LOCAL_TIP=$TIP_FLOP FLOP_LOCAL_ERA=$TIP_ERA " "$calls")"; rm -f "$calls" )
+check "spend_one passes -ShortPrompt only when told, and the tip to every call" "$out" "short=1 calls=2 tipped=2"
 # settled_after_grant and the claim (2026-12-19): once a session has settled since the
 # last grant the next grant is asked for at once, although the wallet could still carry a
 # session; above the fee ceiling that rest cannot be spent first
@@ -331,6 +360,11 @@ check "unresolved_channels records nothing when the escrow came back" "$( settle
 check "unresolved_channels keeps the list when the balance cannot be read" "$( settled_unseen_fake '' 0xaaaa '' 1.99 )" "rc=2 settled=0 kept 0xaaaa 1.99 0xcccc "
 check "unresolved_channels forgets a closed id without a balance and keeps an open one" "$( settled_unseen_fake 0xaaaa 0xcccc 1.99 1.99 )" "rc=1 settled=0 kept 0xaaaa 1.99 "
 check "unresolved_channels forgets a closed id without a balance when nothing can be read" "$( settled_unseen_fake '' 0xaaaa '' '' )" "rc=0 settled=0 removed"
+# a channel the daemon recovered itself was refunded, not settled: at a low multiplier the
+# fees and tips of its open and of its recovery stay within 0.5 FLOP, and the balance alone
+# would read as a settlement (2026-12-27). Its id is in agent_recovered.txt.
+out=$( RECOVERED=$(mktemp -u /tmp/agent_selftest_recovered.XXXXXX); printf '0xaaaa\n' > "$RECOVERED"; settled_unseen_fake '' 0xaaaa 82.99 82.99; rm -f "$RECOVERED" )
+check "unresolved_channels records no settlement for a channel the daemon recovered" "$out" "rc=0 settled=0 removed"
 out=$( printf 'channel 0xaaaa {"state":{"closed":null}}\nchannel 0xbbbb not on chain\n' | live_channels | tr '\n' '|' )
 check "live_channels leaves a channel that is not on chain out of both lists" "$out" "|2|0xaaaa|"
 # sweep_open (2026-12-18): the channels the reader backend lists as open go into the list,
@@ -378,12 +412,16 @@ check "live_channels reads a closed and a missing channel" "$(printf '%s\n' 'cha
 # read is replaced in a subshell.
 expired_fake() { ( eval "$real_recover"; node() { printf '%s\n' "$LOOK"; }; expired_channel 0xaaaa ); }
 open_channel='channel 0xaaaa {"openedAt":1586700,"sla":{"maxTurns":1024,"maxDuration":1200},"state":{"open":null},"lockedComputeConsumed":0,"escrow":"0x0000000000000000120a8633eb5cf000"}'
+# the same shape as the channel of 2026-12-25 (0xf80ae94d: a force-open the miner never
+# acknowledged, 49.999999 in escrow, two days in pendingAck)
+ack_channel='channel 0xaaaa {"openedAt":1586700,"sla":{"maxTurns":1,"maxDuration":1200},"state":{"pendingAck":{"ackDeadline":1587100}},"lockedComputeConsumed":0,"escrow":"0x0000000000000002b5e3ae2ddce2f000"}'
+
 LOOK="head 1588000
-$open_channel"; check "expired_channel names the last block and the escrow of an expired open channel" "$(expired_fake)" "1587900 1.299999"
+$open_channel"; check "expired_channel names the last block and the escrow of an expired open channel" "$(expired_fake)" "1587900 1.299999 timeout"
 LOOK="head 1587930
 $open_channel"; check "expired_channel waits for the margin past the deadline" "$(expired_fake)" ""
 LOOK="head 1587960
-$open_channel"; check "expired_channel passes at the margin" "$(expired_fake)" "1587900 1.299999"
+$open_channel"; check "expired_channel passes at the margin" "$(expired_fake)" "1587900 1.299999 timeout"
 LOOK="head 1588000
 channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\"closed\":null},\"lockedComputeConsumed\":0}"
 check "expired_channel leaves a closed channel alone" "$(expired_fake)" ""
@@ -392,6 +430,14 @@ channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\
 check "expired_channel leaves a channel with delivered work alone" "$(expired_fake)" ""
 LOOK='channel 0xaaaa not on chain'
 check "expired_channel reads nothing from a channel that is not on chain" "$(expired_fake)" ""
+# a force-open the miner never acknowledged ends with its ackDeadline and is closed by
+# expireForceOpen, not by timeout (2026-12-27); the margin is waited for there as well
+LOOK="head 1588000
+$ack_channel"
+check "expired_channel names the ack deadline and expireForceOpen for an unacknowledged open" "$(expired_fake)" "1587100 49.999999 expireForceOpen"
+LOOK="head 1587140
+$ack_channel"
+check "expired_channel waits for the margin past the ack deadline" "$(expired_fake)" ""
 # recover_expired (2026-12-18): a channel past its lifetime gets one timeout, and only while
 # the multiplier is within the ceiling; a timeout the chain refused is not repeated. The
 # chain read, the state read, the recovery call and the log are replaced in subshells, and
@@ -400,31 +446,46 @@ recover_fake() {
   local calls a b; calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; : > "$calls.log"
   eval "$real_recover"
   RECOVERED=$(mktemp -u /tmp/agent_selftest_recovered.XXXXXX); : > "$RECOVERED"
+  # LINE, when set, is the list's line for the channel, "id free" (2026-12-27)
+  rm -f "$CHANNELS"; [ -z "${LINE:-}" ] || printf '%s\n' "$LINE" > "$CHANNELS"
   node() { printf '%s\n' "$LOOK"; }
   state() { echo "$ST"; }
-  powershell() { echo "$*" >> "$calls"; echo "$ANSWER"; }
+  powershell() { echo "FLOP_TIP=${FLOP_TIP:-none} FLOP_ERA=${FLOP_ERA:-none} $*" >> "$calls"; echo "$ANSWER"; }
   log() { echo "$1" >> "$calls.log"; }
   recover_expired 0xaaaa; a=$?
   recover_expired 0xaaaa; b=$?
-  echo "rc=$a,$b calls=$(wc -l < "$calls") fee_high=$(grep -c fee_high "$calls.log") sent=$(grep -c '"ok": true' "$calls.log") remembered=$(wc -l < "$RECOVERED") timeout=$(grep -c -- '-Call timeout -ChannelId 0xaaaa' "$calls")"
-  rm -f "$calls" "$calls.log" "$RECOVERED"
+  echo "rc=$a,$b calls=$(wc -l < "$calls") fee_high=$(grep -c fee_high "$calls.log") sent=$(grep -c '"ok": true' "$calls.log") remembered=$(wc -l < "$RECOVERED") timeout=$(grep -c -- '-Call timeout -ChannelId 0xaaaa' "$calls") expire=$(grep -c -- '-Call expireForceOpen -ChannelId 0xaaaa' "$calls") tipped=$(grep -c "^FLOP_TIP=$TIP_FLOP FLOP_ERA=$TIP_ERA " "$calls") paid=$(grep -c '"result":"fallback_paid"' "$calls.log")"
+  rm -f "$calls" "$calls.log" "$RECOVERED" "$CHANNELS"
 }
 LOOK="head 1588000
 $open_channel"
-out=$( ST='{"mult":100}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired sends nothing above the fee ceiling" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0"
-out=$( ST='{"mult":2.5}' ANSWER='{"ok":true,"call":"timeout","channel":"0xaaaa","at":"finalized","txHash":"0x11","events":[]}' ; recover_fake ); check "recover_expired times out an expired channel once" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1"
-out=$( ST='{"mult":2.5}' ANSWER='{"ok":false,"code":"REFUSED","message":"computeChannel.TooEarly"}'; recover_fake ); check "recover_expired does not repeat a refused timeout" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1"
-out=$( ST='{"mult":2.5}' ANSWER=''; recover_fake ); check "recover_expired logs a recovery that did not answer" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1"
-out=$( ST='{}' ANSWER='{"ok":true}'; recover_fake ); check "recover_expired sends nothing without a multiplier reading" "$out" "rc=1,1 calls=0 fee_high=0 sent=0 remembered=0 timeout=0"
+out=$( ST='{"mult":100}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired sends nothing above the fee ceiling" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0 expire=0 tipped=0 paid=0"
+out=$( ST='{"mult":2.5}' ANSWER='{"ok":true,"call":"timeout","channel":"0xaaaa","at":"finalized","txHash":"0x11","events":[]}' ; recover_fake ); check "recover_expired times out an expired channel once" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
+out=$( ST='{"mult":2.5}' ANSWER='{"ok":false,"code":"REFUSED","message":"computeChannel.TooEarly"}'; recover_fake ); check "recover_expired does not repeat a refused timeout" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
+out=$( ST='{"mult":2.5}' ANSWER=''; recover_fake ); check "recover_expired logs a recovery that did not answer" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
+out=$( ST='{}' ANSWER='{"ok":true}'; recover_fake ); check "recover_expired sends nothing without a multiplier reading" "$out" "rc=1,1 calls=0 fee_high=0 sent=0 remembered=0 timeout=0 expire=0 tipped=0 paid=0"
 # above the ceiling the timeout goes out for an escrow of at least three times its fee
 # (2026-12-19): 9.99 at 99x yes, 1.3 at 99x no, 1.3 at 20x yes
 LOOK="head 1588000
 channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\"open\":null},\"lockedComputeConsumed\":0,\"escrow\":\"0x8aa39b294581f000\"}"
-out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a large escrow far above the ceiling" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1"
+out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a large escrow far above the ceiling" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
 LOOK="head 1588000
 $open_channel"
-out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired leaves a small escrow above three times the fee" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0"
-out=$( ST='{"mult":20,"recoverFee":0.2712}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a small escrow at three times the fee" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1"
+out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired leaves a small escrow above three times the fee" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0 expire=0 tipped=0 paid=0"
+out=$( ST='{"mult":20,"recoverFee":0.2712}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a small escrow at three times the fee" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
+# an unacknowledged open is closed with expireForceOpen, with the tip (2026-12-27)
+LOOK="head 1588000
+$ack_channel"
+out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired expires an unacknowledged open with the tip" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=0 expire=1 tipped=1 paid=1"
+# a try whose open landed after the CLI gave it up was taken for free (fallback_unused)
+# although its open was paid. The balance written next to its id is the one of before the
+# open, so the escrow is missing from the wallet while the channel lives, and the try is
+# counted when the daemon closes the channel. A channel the CLI had opened has the balance
+# of after the open next to its id and is not counted twice: do_spend counted it.
+LOOK="head 1588000
+$open_channel"
+out=$( LINE='0xaaaa 82.99' ST='{"mult":2.5,"free":"80.82"}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired counts a channel that landed after the CLI gave it up as a paid try" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
+out=$( LINE='0xaaaa 80.82' ST='{"mult":2.5,"free":"80.82"}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired does not count a channel the CLI had opened twice" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
 # the whole step: the timeout is sent, the chain is read again, and a channel it closed does
 # not stop the cycle
 out=$( eval "$real_recover"
@@ -441,6 +502,22 @@ out=$( eval "$real_recover"
   echo "rc=$rc calls=$(wc -l < "$calls") $([ -f "$CHANNELS" ] && echo kept || echo removed) timeout=$(grep -c -- '-Call timeout -ChannelId 0xaaaa' "$calls")"
   rm -f "$calls" "$reads" "$RECOVERED" )
 check "unresolved_channels times out an expired channel and goes on" "$out" "rc=0 calls=1 removed timeout=1"
+# the same for a force-open the miner never acknowledged (2026-12-25): expireForceOpen
+# with the tip, and a channel the chain then holds as closed does not stop the cycle
+out=$( eval "$real_recover"
+  calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"
+  reads=$(mktemp -u /tmp/agent_selftest_reads.XXXXXX); : > "$reads"
+  RECOVERED=$(mktemp -u /tmp/agent_selftest_recovered.XXXXXX)
+  printf '0xaaaa\n' > "$CHANNELS"
+  describe_channels() { if [ -s "$reads" ]; then printf '\n1\n'; else echo x > "$reads"; printf '0xaaaa\n1\n'; fi; }
+  node() { printf '%s\n' 'head 1588000' "$ack_channel"; }
+  state() { echo '{"mult":100,"recoverFee":1.3920699457}'; }
+  powershell() { echo "FLOP_TIP=${FLOP_TIP:-none} $*" >> "$calls"; echo '{"ok":true,"txHash":"0x11"}'; }
+  log() { :; }; sleep() { :; }
+  unresolved_channels; rc=$?
+  echo "rc=$rc calls=$(wc -l < "$calls") $([ -f "$CHANNELS" ] && echo kept || echo removed) expire=$(grep -c -- '-Call expireForceOpen -ChannelId 0xaaaa' "$calls") tipped=$(grep -c "^FLOP_TIP=$TIP_FLOP " "$calls")"
+  rm -f "$calls" "$reads" "$RECOVERED" )
+check "unresolved_channels expires an unacknowledged channel with the tip and goes on" "$out" "rc=0 calls=1 removed expire=1 tipped=1"
 # fit_candidates on a faked capacity read (2026-12-12): a miner with the larger channel rate
 # comes first, a full miner is dropped, NONE means the read answered and nobody has room, and
 # no line at all means the RPC did not answer

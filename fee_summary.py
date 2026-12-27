@@ -41,16 +41,16 @@ PER_UNIT = 0.022974
 GAP_MINUTES = 15
 
 
-def constants() -> tuple[float, float, float, float, float]:
+def constants() -> tuple[float, float, float, float, float, float]:
     text = open(SCRIPT, encoding="utf-8").read()
     values = [float(re.search("^%s=([0-9.]+)" % name, text, re.M).group(1))  # type: ignore[union-attr]
-              for name in ("MIN_ESCROW", "MAX_FEES", "FEE_SAFETY", "CLAIM_COOLDOWN", "MAX_MULTIPLIER")]
-    return values[0], values[1], values[2], values[3], values[4]
+              for name in ("MIN_ESCROW", "MAX_FEES", "TIP_FLOP", "FEE_SAFETY", "CLAIM_COOLDOWN", "MAX_MULTIPLIER")]
+    return values[0], values[1], values[2], values[3], values[4], values[5]
 
 
 def main() -> None:
     hours = float(sys.argv[1]) if len(sys.argv) > 1 else 24.0
-    floor, ceiling, safety, cooldown, multiplier_ceiling = constants()
+    floor, ceiling, tip, safety, cooldown, multiplier_ceiling = constants()
     full = floor + safety * ceiling
     now = datetime.datetime.now(datetime.timezone.utc)
     since = now - datetime.timedelta(hours=hours)
@@ -73,9 +73,10 @@ def main() -> None:
     def fees_of(row: dict[str, Any]) -> float:
         return row["open_fee"] + row["recover_fee"]
 
-    # a gate line is logged before the claim, so its balance is the one the grant will add to
+    # a gate line is logged before the claim, so its balance is the one the grant will add to;
+    # since 2026-12-27 two tips are held back with the fees, as fee_room does
     def room_of(row: dict[str, Any]) -> float:
-        return row["free"] + (10 if row.get("step") == "gate" else 0) - 0.01 - safety * fees_of(row)
+        return row["free"] + (10 if row.get("step") == "gate" else 0) - 0.01 - safety * (fees_of(row) + 2 * tip)
 
     gates = [row for row in period if row.get("result") == "fee_high"]
     if gates:
