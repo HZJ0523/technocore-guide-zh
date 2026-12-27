@@ -6,6 +6,12 @@
 //   timeout:         an opened channel past its maxDuration that produced no settle;
 //                    the escrow is refunded (the CLI does this itself after a failed run).
 // The password comes from FLOP_PW (channel_recover.ps1 fills it from the DPAPI blob).
+// FLOP_TIP (FLOP) and FLOP_ERA (blocks, a power of two from 4 to 65536) are optional.
+// Without them the call carries no tip and the library's default lifetime of 64 blocks.
+// Since 2026-12-27 every signed extrinsic in the finalized blocks carries a tip (1,685 of
+// 1,685 in 15 blocks read at 12:44 UTC; flop-labs/network#4398), and an untipped call was
+// not included within 180 s. Among calls at the maximum tip the pool takes the one that
+// expires first, so the lifetime is short as well (#4361).
 // @polkadot/api and @polkadot/keyring come from the official CLI's dependency tree.
 const { ApiPromise, WsProvider } = require('./cli/node_modules/@polkadot/api');
 const { Keyring } = require('./cli/node_modules/@polkadot/keyring');
@@ -45,15 +51,19 @@ if (!password) {
     process.exit(1);
   }
   const tx = txBuilder(channelId);
+  const options = {};
+  if (process.env.FLOP_ERA) options.era = Number(process.env.FLOP_ERA);
+  if (process.env.FLOP_TIP) options.tip = BigInt(Math.round(Number(process.env.FLOP_TIP) * 1e18));
+  const signed = { tip: process.env.FLOP_TIP || '0', era: process.env.FLOP_ERA || 'default' };
   let done = false;
-  const unsub = await tx.signAndSend(pair, ({ status, events, dispatchError }) => {
+  const unsub = await tx.signAndSend(pair, options, ({ status, events, dispatchError }) => {
     if (dispatchError) {
       let detail = dispatchError.toString();
       if (dispatchError.isModule) {
         const decoded = api.registry.findMetaError(dispatchError.asModule);
         detail = decoded.section + '.' + decoded.name + ': ' + decoded.docs.join(' ');
       }
-      console.log(JSON.stringify({ ok: false, code: 'REFUSED', message: detail }));
+      console.log(JSON.stringify({ ok: false, code: 'REFUSED', message: detail, ...signed }));
       done = true; unsub(); process.exit(1);
     }
     if (status.isInBlock || status.isFinalized) {
@@ -64,11 +74,11 @@ if (!password) {
           seen.push({ section: event.section, method: name, data: event.data.toJSON() });
         }
       }
-      console.log(JSON.stringify({ ok: true, call, channel: channelId, at: status.isFinalized ? 'finalized' : 'inBlock', txHash: tx.hash.toHex(), events: seen }));
+      console.log(JSON.stringify({ ok: true, call, channel: channelId, at: status.isFinalized ? 'finalized' : 'inBlock', txHash: tx.hash.toHex(), events: seen, ...signed }));
       done = true; unsub(); process.exit(0);
     }
   });
-  setTimeout(() => { if (!done) { console.log(JSON.stringify({ ok: false, code: 'TIMEOUT', message: 'no block seen in 180 s' })); process.exit(1); } }, 180000);
+  setTimeout(() => { if (!done) { console.log(JSON.stringify({ ok: false, code: 'TIMEOUT', message: 'no block seen in 180 s', ...signed })); process.exit(1); } }, 180000);
 })().catch((error) => {
   console.log(JSON.stringify({ ok: false, code: 'FAILED', message: String(error.message || error) }));
   process.exit(1);

@@ -86,6 +86,15 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-27 — 新一天 12:32 UTC:81 领到了;链上不带 tip 的交易进不了块;迟到进块的通道手动加 tip 恢复(钱包 81.29857245636819);守护进程已停
+
+- **状态**:钱包 **81.29857245636819**、nonce 48、voucher 79.18170166、无未结通道。**81 领到了**(12-25 06:15:56 UTC 进队,回执 `0xd42bf5e4f526868b8823017dd6db6ff4`;06:21:01 UTC `granted via balance`),钱包 1.99 → 82.9909968486332;冷却到 12-26 06:21 UTC(已过),但这一笔之后没有结算,faucet 不会再给。
+- **12-25 的三轮会话都没成**:9 次 `open submission outcome unknown`;第三轮第一次的开通道在 CLI 放弃之后才进块(通道 `0xf80ae94dcc22ec5cede1b547317c2b87d5c37c782237212166b72c6e9c8a66e8`,块 1,958,732,escrow 49.999999,开通道费 0.8511374465250,nonce 47),矿工没有 ack,停在 `pendingAck`。守护进程只记 `channel_open`。
+- **手动恢复的做法(以后照这个来)**:`FLOP_TIP=0.12 FLOP_ERA=32 powershell -NoProfile -ExecutionPolicy Bypass -File E:\flop\channel_recover.ps1 -Call expireForceOpen -ChannelId 0x…`。不带 tip 的调用 12-27 等了 180 秒没进块;带 tip 12:47 UTC 进了(tx `0xe3c9124a5ec36060dcba07cb3c6b894c525e424ae5ec0615ec89c1a169f2f986`,手续费 0.72128694574 + tip 0.12,事件 `ForceOpenExpired`)。恢复之后把 `agent_channels.txt` 里那一行删掉(否则低乘数时会被 `settled_unseen` 当成结算),并在日志里补一行 `fallback_paid`。`state` 是 `pendingAck` 且 `ackDeadline` 已过用 `expireForceOpen`;`open` 且过了 `maxDuration` 用 `timeout`。
+- **为什么开不了会话**:12:44 UTC 连续 15 个 finalized 块里 1,685 笔签名交易全部带 tip(#4398、#4567 同样读到 0 笔不带 tip)。官方 SDK / CLI 不带 tip(0.18.0 的 `transaction-signer.js` 是默认选项的 `signAndSend`;0.19.0 在 `flop-submitter.js:187`、`wallet-reconciliation.js:172` 硬性要求 tip = 0)。进块条件:tip 超过很小的量就到最高优先级(#4361),然后先到期的先收(#4422),所以有效期要短(broker 用 32 块,worker 64 块)。
+- **守护进程**:12:32:49 UTC 拉起,12:49 UTC 停掉(`-Stop`;不带 tip 的尝试只会迟到进块、锁 escrow)。锁文件 `agent_daily.lock` 是它留下的,下次启动会自动清。
+- **其余读数**:链上 12:33 UTC 头 2,061,906、spec 1014058、乘数 100、forceOpen 0.9107 / timeout 1.3921、miners 39,471、验证者 592、`minerBlockRewardsPaid` 18,662,400;faucet `open`、`signingHeld: false`、`accepting: true`、排队 638、`/health` ok;WS 3/3;只读后端 503;哨兵 3 页变了、docs 两页正文变了、npm cli 0.14.0、releases.json `e3f43868ed24`、黄皮书正文变了(最大决议仍 D-0562)、network 新 issue #4445–#4568。
+
 ## 2026-12-25(续)— 全盘复查(02:10 UTC):S6 降为周频并入 W3;清单 13 项不变
 
 - 每日项:T1、S1、S2、S3、S5。S6(X + 新闻)连续 8 次无产出,降为周频并入 W3(每周搜索最近一周新闻 + 试读 `x.com/flop_labs`)。没有新增每日项。
