@@ -23,7 +23,7 @@ https://docs.flop.network/docs/payment-modes 2026-12-17 76b1cff37bdf
 https://docs.flop.network/docs/proof-of-useful-inference 2026-10-30 9c514548b0b7
 https://docs.flop.network/docs/protocol-parameters 2026-11-25 9a88ef622f8c
 https://docs.flop.network/docs/run-gpu-provider 2026-10-30 172be6dfcb67
-https://docs.flop.network/docs/run-miner 2026-12-22 631be346ae65
+https://docs.flop.network/docs/run-miner 2026-12-22 8013ccfa8fb7
 https://docs.flop.network/docs/run-operator 2026-11-12 ff52ce4064b6
 https://docs.flop.network/docs/run-validator 2026-12-21 bdae80e08742
 https://docs.flop.network/docs/sdk-references 2026-12-16 e38132ea1d80
@@ -32,14 +32,14 @@ https://docs.flop.network/docs/soft-and-hard-tiers 2026-09-29 3f9a4148fa3e
 https://docs.flop.network/docs/staking-and-slashing 2026-11-25 b60fd2af39b5
 https://docs.flop.network/docs/team-and-company 2026-10-30 28237f368984
 https://docs.flop.network/docs/technology-and-chain 2026-11-18 e8bfd68f823f
-https://docs.flop.network/docs/testnet-and-timeline 2026-11-24 339649e2793f
+https://docs.flop.network/docs/testnet-and-timeline 2026-11-24 bfa81a2637c0
 https://docs.flop.network/docs/testnet-free-broker 2026-12-04 100e8f0a263b
 https://docs.flop.network/docs/testnet-free-broker-voucher-register 2026-12-17 d8aabb7e0b40
 https://docs.flop.network/docs/testnet-validator-seats 2026-12-21 428ef4447447
 https://docs.flop.network/docs/testnet-vouchers 2026-12-17 4c1313b0b5fe
 https://docs.flop.network/docs/tokenomics-and-supply 2026-11-29 fee611f474b7
 https://docs.flop.network/docs/tokenomics-basics 2026-11-25 86117cd701a2
-https://docs.flop.network/docs/upgrade 2026-12-16 971921db322e
+https://docs.flop.network/docs/upgrade 2026-12-16 50d12bfb51c1
 https://docs.flop.network/docs/validator-faq 2026-11-25 d386deb98e44
 https://docs.flop.network/docs/verification-and-security 2026-11-20 22f1f49a40d1
 https://docs.flop.network/docs/verification-stack 2026-10-20 c16e6e19b8b1

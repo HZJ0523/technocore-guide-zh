@@ -446,8 +446,9 @@ recover_fake() {
   local calls a b; calls=$(mktemp -u /tmp/agent_selftest_calls.XXXXXX); : > "$calls"; : > "$calls.log"
   eval "$real_recover"
   RECOVERED=$(mktemp -u /tmp/agent_selftest_recovered.XXXXXX); : > "$RECOVERED"
-  # LINE, when set, is the list's line for the channel, "id free" (2026-12-27)
-  rm -f "$CHANNELS"; [ -z "${LINE:-}" ] || printf '%s\n' "$LINE" > "$CHANNELS"
+  # FBLOG, when set, is the content of the log fallback_unpaid reads (2026-12-27)
+  local fblog; fblog=$(mktemp -u /tmp/agent_selftest_fblog.XXXXXX); : > "$fblog"; [ -z "${FBLOG:-}" ] || printf '%s\n' "$FBLOG" > "$fblog"
+  LOG=$fblog
   node() { printf '%s\n' "$LOOK"; }
   state() { echo "$ST"; }
   powershell() { echo "FLOP_TIP=${FLOP_TIP:-none} FLOP_ERA=${FLOP_ERA:-none} $*" >> "$calls"; echo "$ANSWER"; }
@@ -455,12 +456,12 @@ recover_fake() {
   recover_expired 0xaaaa; a=$?
   recover_expired 0xaaaa; b=$?
   echo "rc=$a,$b calls=$(wc -l < "$calls") fee_high=$(grep -c fee_high "$calls.log") sent=$(grep -c '"ok": true' "$calls.log") remembered=$(wc -l < "$RECOVERED") timeout=$(grep -c -- '-Call timeout -ChannelId 0xaaaa' "$calls") expire=$(grep -c -- '-Call expireForceOpen -ChannelId 0xaaaa' "$calls") tipped=$(grep -c "^FLOP_TIP=$TIP_FLOP FLOP_ERA=$TIP_ERA " "$calls") paid=$(grep -c '"result":"fallback_paid"' "$calls.log")"
-  rm -f "$calls" "$calls.log" "$RECOVERED" "$CHANNELS"
+  rm -f "$calls" "$calls.log" "$RECOVERED" "$CHANNELS" "$fblog"
 }
 LOOK="head 1588000
 $open_channel"
 out=$( ST='{"mult":100}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired sends nothing above the fee ceiling" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0 expire=0 tipped=0 paid=0"
-out=$( ST='{"mult":2.5}' ANSWER='{"ok":true,"call":"timeout","channel":"0xaaaa","at":"finalized","txHash":"0x11","events":[]}' ; recover_fake ); check "recover_expired times out an expired channel once" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
+out=$( ST='{"mult":2.5}' ANSWER='{"ok":true,"call":"timeout","channel":"0xaaaa","at":"finalized","txHash":"0x11","events":[]}' ; recover_fake ); check "recover_expired times out an expired channel once" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
 out=$( ST='{"mult":2.5}' ANSWER='{"ok":false,"code":"REFUSED","message":"computeChannel.TooEarly"}'; recover_fake ); check "recover_expired does not repeat a refused timeout" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
 out=$( ST='{"mult":2.5}' ANSWER=''; recover_fake ); check "recover_expired logs a recovery that did not answer" "$out" "rc=1,1 calls=1 fee_high=0 sent=0 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
 out=$( ST='{}' ANSWER='{"ok":true}'; recover_fake ); check "recover_expired sends nothing without a multiplier reading" "$out" "rc=1,1 calls=0 fee_high=0 sent=0 remembered=0 timeout=0 expire=0 tipped=0 paid=0"
@@ -468,24 +469,33 @@ out=$( ST='{}' ANSWER='{"ok":true}'; recover_fake ); check "recover_expired send
 # (2026-12-19): 9.99 at 99x yes, 1.3 at 99x no, 1.3 at 20x yes
 LOOK="head 1588000
 channel 0xaaaa {\"openedAt\":1586700,\"sla\":{\"maxDuration\":1200},\"state\":{\"open\":null},\"lockedComputeConsumed\":0,\"escrow\":\"0x8aa39b294581f000\"}"
-out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a large escrow far above the ceiling" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
+out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a large escrow far above the ceiling" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
 LOOK="head 1588000
 $open_channel"
 out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired leaves a small escrow above three times the fee" "$out" "rc=1,1 calls=0 fee_high=2 sent=0 remembered=0 timeout=0 expire=0 tipped=0 paid=0"
-out=$( ST='{"mult":20,"recoverFee":0.2712}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a small escrow at three times the fee" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
+out=$( ST='{"mult":20,"recoverFee":0.2712}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired frees a small escrow at three times the fee" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
 # an unacknowledged open is closed with expireForceOpen, with the tip (2026-12-27)
 LOOK="head 1588000
 $ack_channel"
-out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired expires an unacknowledged open with the tip" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=0 expire=1 tipped=1 paid=1"
+out=$( ST='{"mult":99,"recoverFee":1.356}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired expires an unacknowledged open with the tip" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=0 expire=1 tipped=1 paid=0"
+# the recover line itself parses as JSON and carries the deadline and the call apart (2026-12-28:
+# ${line% * } twice left "deadline escrow" in the deadline and the line was never written)
+out=$( LOOK="head 1588000
+$ack_channel"; eval "$real_recover"; f=$(mktemp -u /tmp/agent_selftest_fblog.XXXXXX); : > "$f"; LOG=$f; RECOVERED=$(mktemp -u /tmp/agent_selftest_recovered.XXXXXX); rm -f "$CHANNELS"; node() { printf '%s\n' "$LOOK"; }; state() { echo '{"mult":2.5}'; }; powershell() { echo '{"ok":true,"at":"inBlock","txHash":"0x11"}'; }; recover_expired 0xaaaa >/dev/null; LOG=$f python -I -X utf8 -c "import json,sys
+for line in open(sys.argv[1],encoding='utf-8'):
+    d=json.loads(line)
+    if d.get('step')=='recover': print(d.get('deadline'), d.get('escrow'), d.get('call'), d.get('answer',{}).get('ok'))" "$f"; rm -f "$f" "$RECOVERED" "$CHANNELS" )
+check "recover_expired writes a valid recover line with the fields apart" "$out" "1587100 49.999999 expireForceOpen True"
 # a try whose open landed after the CLI gave it up was taken for free (fallback_unused)
-# although its open was paid. The balance written next to its id is the one of before the
-# open, so the escrow is missing from the wallet while the channel lives, and the try is
-# counted when the daemon closes the channel. A channel the CLI had opened has the balance
-# of after the open next to its id and is not counted twice: do_spend counted it.
+# although its open was paid: it is counted when the daemon closes the channel, and only
+# when the last of fallback_try / fallback_paid / fallback_unused / settled is the unused
+# one (2026-12-27). The log the checker reads is replaced.
 LOOK="head 1588000
 $open_channel"
-out=$( LINE='0xaaaa 82.99' ST='{"mult":2.5,"free":"80.82"}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired counts a channel that landed after the CLI gave it up as a paid try" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
-out=$( LINE='0xaaaa 80.82' ST='{"mult":2.5,"free":"80.82"}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired does not count a channel the CLI had opened twice" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
+out=$( FBLOG='{"step":"spend","result":"fallback_unused"}' ST='{"mult":2.5}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired counts a channel that landed after the CLI gave it up as a paid try" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=1"
+out=$( FBLOG='{"step":"spend","result":"fallback_paid"}' ST='{"mult":2.5}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired does not count a paid try again" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
+out=$( FBLOG='{"step":"spend","result":"fallback_unused"}
+{"step":"spend","result":"fallback_try"}' ST='{"mult":2.5}' ANSWER='{"ok":true,"txHash":"0x11"}'; recover_fake ); check "recover_expired counts nothing once a newer try has begun" "$out" "rc=0,1 calls=1 fee_high=0 sent=1 remembered=1 timeout=1 expire=0 tipped=1 paid=0"
 # the whole step: the timeout is sent, the chain is read again, and a channel it closed does
 # not stop the cycle
 out=$( eval "$real_recover"

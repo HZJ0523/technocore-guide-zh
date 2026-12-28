@@ -591,21 +591,26 @@ for line in sys.stdin:
 # Since 2026-12-27 the call is the one expired_channel names, timeout or expireForceOpen,
 # and it carries TIP_FLOP and is signed for TIP_ERA blocks (see TIP_FLOP): an untipped
 # expireForceOpen was not included within 180 s that day, and the same call with the tip
-# was included at once. A channel whose open landed after the CLI had given it up cost the
-# fee of that open although do_spend took the try for free (fallback_unused: the balance
-# had not moved when it looked). The free balance written next to such an id is the one of
-# before the open, so the escrow is missing from the wallet while the channel lives; a
-# channel the CLI had opened has the balance of after the open next to its id, and do_spend
-# counted it. The first kind is counted as a paid try (a fallback_paid line) when the daemon
-# closes it; an id without a balance (sweep_open) is counted as well.
+# was included at once.
+# A channel whose open landed after the CLI had given it up was closed here for the first
+# time on 2026-12-27 14:43 UTC (0xf9b8ee38: opened 74 s after the second submission, the CLI
+# gave up 13 minutes later without a readable answer, do_spend saw the balance moved and
+# logged fallback_paid). The first version of this function took the three fields with
+# ${line% * } twice, which strips only the last word and leaves "deadline escrow" in the
+# deadline: the log line was not valid JSON, log() wrote nothing (its stderr goes to the
+# hidden console), and the recovery itself went unrecorded. The fields are read with read(1)
+# now. A try that do_spend took back as free (fallback_unused) because the balance had not
+# moved yet, and whose open landed afterwards, is counted as a paid try when the daemon
+# closes its channel: fallback_unpaid looks at the last of fallback_try, fallback_paid,
+# fallback_unused and settled in the log.
 recover_expired() {
-  local id line deadline escrow call mult fee free recorded answer sent=0 s
+  local id line deadline escrow call mult fee answer sent=0 s
   s=$(state); mult=$(field mult "$s"); fee=$(field recoverFee "$s"); [ -n "$mult" ] || return 1
-  free=$(field free "$s")
   for id in "$@"; do
     grep -qxF "$id" "$RECOVERED" 2>/dev/null && continue
     line=$(expired_channel "$id"); [ -n "$line" ] || continue
-    call=${line##* }; escrow=${line#* }; escrow=${escrow% *}; deadline=${line% * }; deadline=${deadline% *}
+    read -r deadline escrow call <<< "$line"
+    [ -n "$call" ] && [ -n "$escrow" ] && [ -n "$deadline" ] || continue
     if ! python -I -c "import sys
 multiplier = float(sys.argv[1])
 sys.exit(0 if multiplier <= $MAX_MULTIPLIER else (0 if float(sys.argv[2]) >= 3 * float(sys.argv[3]) else 1))" "$mult" "$escrow" "$fee"; then
@@ -613,21 +618,34 @@ sys.exit(0 if multiplier <= $MAX_MULTIPLIER else (0 if float(sys.argv[2]) >= 3 *
       continue
     fi
     echo "$id" >> "$RECOVERED"
-    recorded=$(awk -v id="$id" '$1 == id { print $2; exit }' "$CHANNELS" 2>/dev/null)
     answer=$(FLOP_TIP=$TIP_FLOP FLOP_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/channel_recover.ps1" -Call "$call" -ChannelId "$id" 2>&1 | tr -d '\r' | grep -m1 '"ok"' | python -I -c "import json,sys
 try: print(json.dumps({k: v for k, v in json.load(sys.stdin).items() if k in ('ok', 'code', 'at', 'txHash', 'message')}))
 except Exception: print('{\"code\": \"NO_OUTPUT\"}')")
-    log "{\"step\":\"recover\",\"channel\":\"$id\",\"call\":\"$call\",\"deadline\":$deadline,\"escrow\":$escrow,\"multiplier\":$mult,\"tip\":$TIP_FLOP,\"answer\":$answer}"
+    log "{\"step\":\"recover\",\"channel\":\"$id\",\"call\":\"$call\",\"deadline\":$deadline,\"escrow\":$escrow,\"multiplier\":$mult,\"tip\":$TIP_FLOP,\"answer\":${answer:-null}}"
     case "$answer" in
       *'"ok": true'*)
         sent=1
-        if [ -z "$recorded" ] || python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - float(sys.argv[2]) >= float(sys.argv[3]) / 2 else 1)" "$recorded" "${free:-0}" "$escrow"; then
+        if fallback_unpaid; then
           log "{\"step\":\"spend\",\"result\":\"fallback_paid\",\"channel\":\"$id\",\"note\":\"its open landed after the CLI gave it up; the daemon closed it\"}"
         fi ;;
     esac
   done
   [ "$sent" = 1 ]
 }
+# fallback_unpaid: 0 when the last of fallback_try, fallback_paid, fallback_unused and
+# settled in the log is a try taken back as free (fallback_unused) — a channel closed by
+# recover_expired then belongs to that try and it was a paid one after all (2026-12-27);
+# 1 otherwise or when the log cannot be read.
+fallback_unpaid() { python -I -X utf8 -c "import json,sys
+last=''
+try:
+    for line in open(sys.argv[1],encoding='utf-8',errors='replace'):
+        try: d=json.loads(line)
+        except Exception: continue
+        r=d.get('result')
+        if r in ('fallback_try','fallback_paid','fallback_unused','settled'): last=r
+except OSError: pass
+sys.exit(0 if last=='fallback_unused' else 1)" "$LOG" 2>/dev/null; }
 # remember_channel <id> [free balance]: an unresolved channel id is kept once in the list
 # until unresolved_channels has read the chain for it. With a balance the line is "id free"
 # (2026-12-21): settled_unseen reads it back.

@@ -86,6 +86,13 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-28 — 新一天 02:22 UTC:12-27 的通道守护进程自己退回了;恢复日志的解析 bug 修了(自测 153 ALL OK)
+
+- **状态**:钱包 **79.48614806406319**、nonce 50、voucher 79.18170166、无未结通道。守护进程 12-27 15:07 UTC 之后停了 11h14m,02:22:26 UTC 拉起,02:33:32 UTC 为装修复重启(pid 7985)。12-27 13:48 那一笔试过(`fallback_used` 1),下一笔最早 12-28 13:48 UTC 之后;`fallback_paid` 2 / 3。
+- **恢复**:12-27 14:43:59 UTC `recover_expired` 对 `pendingAck` 到期的 `0xf9b8ee38…8ce1` 发带 tip 0.12 的 `expireForceOpen`,上链(手续费 + tip 0.84128694574),退款 49.999999。带 tip 的恢复第一次在线上跑通。
+- **bug(12-28 修)**:`recover_expired` 里 `${line% * }` 写了两遍 → deadline 成了 `2064609 49.999999` → `log()` 的 `json.loads` 失败、什么也不写(stderr 进隐藏窗口)。改成 `read -r deadline escrow call`。另:`fallback_unpaid` 改成看日志(最后一条 fallback 相关结果是 `fallback_unused` 才在恢复后补记 `fallback_paid`),原来按余额差判永远不触发。自测 153 ALL OK。**教训**:任何 `log "…$var…"` 里嵌变量拼 JSON,先在自测里用真的 `log()` 走一遍(假 `log` 会把这类错误全遮住)。
+- **其余读数**:链上 02:2x UTC 头 2,087,512、miners 39,759、验证者 592、`minerBlockRewardsPaid` 24,883,200(4 期);faucet open / signingHeld false / accepting true / 排队 1,046;WS 3/3;只读后端 503;哨兵 3 页变了、docs 3 页正文变了、releases.json `02180b84fbb6`(miner-worker 0.1.898)、npm 不变、新 issue #4572–#4590。
+
 ## 2026-12-27(续)— 用户同意带 tip:SDK 的可选补丁、守护进程的改动、第一笔试跑
 
 - **本地 SDK 补丁(不入库,重装 CLI 后要重打)**:`E:\flop\cli\node_modules\@flop-labs\sdk\dist\transaction-signer.js` 的 `signAndSend` — `FLOP_LOCAL_TIP`(FLOP)设了就带 tip,并按 `FLOP_LOCAL_ERA`(默认 32)块签名;原文件 sha256 `92b996525f6d88c60ce6847e82e5cd90241017370088aaba0ecb09e193323554`。CLI 的 `session run` 走 SDK 的 `runDirectSession` → `FlopChainSubmitter.submitTransaction` → `watch-transaction.js` → 这个 `signAndSend`,会话里 agent 的每一笔(forceOpen、timeout、expireForceOpen、forceSettle)都经过它。自测有两条直接跑这个模块。官方 SDK 带 tip 时(看 npm 的发行说明、#4398)换回官方版并撤掉它。
