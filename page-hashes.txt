@@ -10,5 +10,5 @@ faq bfa81a2637c0
 miner_t 34011b50d1f3
 ops 6ab6e1cec128
 chat_guide 20cc972ff9f9
-releases 02180b84fbb6
+releases 8bb5d1722164
 fcfg 2eff450ba509

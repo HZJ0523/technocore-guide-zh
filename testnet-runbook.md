@@ -86,6 +86,13 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-30 — 新一天 01:32 UTC:守护进程停了 39h14m,已拉起;每天那一笔(49.999999,force)链上合作结算了但 CLI 没看见;守护进程自己补记 `settled`;领水重试中
+
+- **状态**:拉起后钱包 79.48614806406319 → **28.5150116174982**、nonce 51、voucher **79.18170762**(+0.00000596)、无未结通道。
+- **那一笔**:01:33:50 UTC `fallback_try` escrow 49.999999、force、矿工 `5F54HAmuarxkPuxoDhe7GvvpbakCTNAuCDGZDVLNuwgRnWnu`;开通道带 tip 0.12 上链(手续费 + tip 0.971137446565,通道 `0x247e9ad5…6ac18`);CLI 01:52:06 UTC 报 `SESSION_FAILED` / `RECONCILIATION_UNKNOWN`("cooperative settlement outcome unknown");链上通道 `closed`、voucher +0.00000596(= aggregateGn 298 × 2e-8) → **合作结算了**。守护进程 01:53:47 记 `fallback_paid` 3 / 3 后 `stopped`。
+- **守护进程**:重启 01:58:07(pid 2699)→ 01:59:19 `settled`(settled_unseen,"seen on chain after the CLI lost it"),`fallback_paid` 归 0,01:59:38 `multiplier_high`;02:00:09 再起(pid 2820)进领水,faucet degraded(排队 200),`still_trying` 10 / 20 次,还在重试;应领 ≈ 2 × 49.999999 → 99。
+- **其余读数**:链上 01:3x UTC 头 2,172,371、spec 1014058、miners 40,034、验证者 607、`minerBlockRewardsPaid` 31,104,000(5 期)、乘数 100、forceOpen 0.91071706778175 / timeout 1.3920699457;faucet 01:3x open / signingHeld false / accepting true / 排队 1,487;WS 3/3;只读后端 503。哨兵只有 releases.json `02180b84fbb6` → `8bb5d1722164`(miner-worker 0.1.906;DeepSeek-V4.1-Flash-1017 后端镜像 v0.1.905);docs 46 页没变;npm cli 0.15.0(12-29 15:52 UTC)、sdk 0.19.1(12-28 19:41 UTC)、client 0.3.0 — 官方会话交易仍不带 tip,本地补丁照旧,不升级;新 issue #4591–#4689(99 条);`block_tips.js`:0 / 1,023 不带 tip(块 2,172,471–2,172,485),最低 forceOpen 0.0884、timeout 0.0700、openChannelWithProfiledOffer 0.0575;KV 笔记 01:38:26 UTC 已刷(114B)。
+
 ## 2026-12-28 — 新一天 02:22 UTC:12-27 的通道守护进程自己退回了;恢复日志的解析 bug 修了(自测 153 ALL OK)
 
 - **状态**:钱包 **79.48614806406319**、nonce 50、voucher 79.18170166、无未结通道。守护进程 12-27 15:07 UTC 之后停了 11h14m,02:22:26 UTC 拉起,02:33:32 UTC 为装修复重启(pid 7985)。12-27 13:48 那一笔试过(`fallback_used` 1),下一笔最早 12-28 13:48 UTC 之后;`fallback_paid` 2 / 3。
