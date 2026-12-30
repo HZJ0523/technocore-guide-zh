@@ -86,6 +86,11 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-30(续)— 全盘复查(02:30 UTC):清单 13 项不变,无增删;只有生态读数在动;M5 标题记上"不租"
+
+- **结论**:每日项仍 T1(S1、S2、S3、S5);没有可新增或该删的。M5 标题从"评估中"改成"已评估:不租 — 只留触发"。
+- **新东西**:SDK 0.19.1 / CLI 0.15.0 只给 broker / 矿工 worker 与 registrar 带 tip("wallet transactions still carry no tip")→ 不升级;黄皮书托管页正文没变(D-0562),仓库 #371–#374;trackingport 1,674(settling 1,057 / quiet 581 / not-acking 36)、hayesfloptribe 927、flopmesh agent 供应 114,786,495.99、矿工推理 97,568,521.59;网关 11 个模型;gpus 快照 1,596 行(02:19 UTC);日报仍是 Issue 15;sitemap 37 URL;组织 8 仓库;PyPI flop-sdk 0.8.0;新闻:12-28/29 测试网 AI 结算单日新高、>97% 成功(矿工侧),无 agent 规则变动;faucet degraded,领水重试中。
+
 ## 2026-12-30 — 新一天 01:32 UTC:守护进程停了 39h14m,已拉起;每天那一笔(49.999999,force)链上合作结算了但 CLI 没看见;守护进程自己补记 `settled`;领水重试中
 
 - **状态**:拉起后钱包 79.48614806406319 → **28.5150116174982**、nonce 51、voucher **79.18170762**(+0.00000596)、无未结通道。
