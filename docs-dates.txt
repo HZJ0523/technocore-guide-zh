@@ -5,7 +5,7 @@ https://docs.flop.network/docs/airdrop-and-testnet-conversion 2026-11-18 c639a3c
 https://docs.flop.network/docs/atomic-swaps 2026-08-19 d0fe829e508e
 https://docs.flop.network/docs/competitive-landscape 2026-10-30 3f07a817569e
 https://docs.flop.network/docs/core-terms 2026-11-18 c878c6df9854
-https://docs.flop.network/docs/deepseek 2026-12-22 22d8d70b9036
+https://docs.flop.network/docs/deepseek 2026-12-28 79cb1903a11c
 https://docs.flop.network/docs/demand-and-broker 2026-11-14 d71f1aa89cd7
 https://docs.flop.network/docs/general-faq 2026-10-30 9543d5ca9fee
 https://docs.flop.network/docs/governance 2026-08-19 6a04cb1b7109
@@ -35,7 +35,7 @@ https://docs.flop.network/docs/technology-and-chain 2026-11-18 e8bfd68f823f
 https://docs.flop.network/docs/testnet-and-timeline 2026-11-24 bfa81a2637c0
 https://docs.flop.network/docs/testnet-free-broker 2026-12-04 100e8f0a263b
 https://docs.flop.network/docs/testnet-free-broker-voucher-register 2026-12-17 d8aabb7e0b40
-https://docs.flop.network/docs/testnet-validator-seats 2026-12-21 428ef4447447
+https://docs.flop.network/docs/testnet-validator-seats 2026-12-31 e559c3223402
 https://docs.flop.network/docs/testnet-vouchers 2026-12-17 4c1313b0b5fe
 https://docs.flop.network/docs/tokenomics-and-supply 2026-11-29 fee611f474b7
 https://docs.flop.network/docs/tokenomics-basics 2026-11-25 86117cd701a2

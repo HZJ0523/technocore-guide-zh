@@ -86,6 +86,16 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2026-12-31 — 新一天 07:58 UTC:运行时升到 1014062 → CLI 升到 0.15.1 / SDK 0.20.0;每天那一笔矿工 ack 了但会话没完成,守护进程带 tip 超时退回(钱包 125.03);faucet 的 24 小时上限 100 → 10,000
+
+- **状态**:钱包 **125.0318042251932**、nonce 53、voucher 79.18170762、无未结通道。12-30 那一笔的领水 +99 在 12-30 03:59:49 UTC 到账(钱包 127.515);今天的尝试净 −2.4832。
+- **运行时 1014062**:第一轮 07:59:41 UTC 就回 `Unsupported runtime spec version 1014062`(签名前拒,不花钱,`fallback_unused`)。npm 当天出了 sdk 0.20.0(03:45 UTC)和 cli 0.15.1(03:51 UTC)。**升级照 2026-12-24 的九步**:`cli.new` 里 `npm install --no-audit --no-fund`(18 秒、121 个包)→ 确认 `cli.new/node_modules/@flop-labs/sdk/dist/runtime-compatibility.js` 的 `SUPPORTED_SPEC_VERSION_RANGE.max` = 1_014_062 → `mv cli/node_modules cli/node_modules.bak-0.13.0`、`package.json` / `package-lock.json` 各留一份 `.bak-0.13.0`,换入新的 → **两个本地补丁**:这次不用改代码,SDK 0.20.0 的 `transaction-signer.js`、`compute-channel/fee-guard.js` 与 0.18.0 的原文件逐字节相同,直接从 `node_modules.bak-0.13.0` 拷过来(sha256 `3394ede7…` / `a6acf24d…`)→ `bash agent_daily_selftest.sh`(153 ALL OK)→ `node cli/node_modules/@flop-labs/cli/dist/cli.js --version`(0.15.1)。**升级前先停守护进程**(这次 08:03:34 UTC 停、08:23:41 UTC 起)。
+- **新 CLI 的只读报价**:`session run … --quote` 不签名,打印 `open_call` / `required_flop` / `max_opening_fee_flop` / `refund_fee_covered` / `miner_payout_flop` / `refill_minimum_flop` / `fee_multiplier` / `max_fee_multiplier`(50 FLOP 那一笔:需要 50.885、最高开通道费 0.8852、退回费 1.3921 够付、矿工所得 42.5、上限 100 = 本地补丁生效)。以后升级完先用它验一遍再启动守护进程。
+- **今天这一笔(08:25:39 UTC)**:escrow 49.999999、force、矿工 `5EHqgj2Ng1EeLy4vGFCRHniK558mzsJCDiFh9XyPzEmGZMJ9`;开通道带 tip 进块(手续费 + tip 0.971137446565,nonce 52,通道 `0xe3e213f1…`),矿工 ack 了,但 18 分 25 秒后 CLI 报 `SESSION_FAILED`("direct session failed; on-chain recovery failed",两个阶段都是 `UNCLASSIFIED`),CLI 的恢复没发交易。守护进程 09:16:20 UTC 自己发带 tip 的 `timeout`(交易 `0x61cbb0fe…`,手续费 + tip 1.51206994574),escrow 退回。**带 tip 的 `timeout` 第一次在线上跑通。**
+- **faucet 规则**:`rolling24HourCapFlop` 100 → **10,000**,排队容量 2,800 → 5,000,镜像 0.1.931;`refillSpendMultiplier` 仍是 2。领水 = min(floor(2 × escrow), 10,000 − 过去 24 小时已领)。faucet 余额 4,000 万,24 小时已付 3,709 万。
+- **其余读数**:docs 变 2 页(`deepseek`、`testnet-validator-seats`)+ testnet 索引和 `run-miner?network=testnet`;releases.json `5472ce3accac`(miner-worker 0.1.929);黄皮书 D-0562 没变;新 issue #4690–#4738;`block_tips.js`:不带 tip 的 66 / 1,727(多数是不带签名的),`forceOpen` 最低 0.0550;RPC WebSocket 3/3;只读后端恢复(200);公共 RPC 只留最近约 570 个块的状态(更早的块 `4003 State already discarded`,`settle_watch.js` 往回读事件读不到)。
+- **教训**:①`pick_miners.py` 的 `successRate24h` 不算超时(几乎所有矿工 1.00),今天选中的矿工 24 小时完成率只有 0.88、选之前 30 分钟没结算;②CLI 的"on-chain recovery"可能一声不响地失败(nonce 不动),通道要等守护进程下一轮(最长 30 分钟后)才超时;③运行时升级后 npm 的对应版本是当天凌晨发的,早上第一轮就会撞上。
+
 ## 2026-12-30(续)— 全盘复查(02:30 UTC):清单 13 项不变,无增删;只有生态读数在动;M5 标题记上"不租"
 
 - **结论**:每日项仍 T1(S1、S2、S3、S5);没有可新增或该删的。M5 标题从"评估中"改成"已评估:不租 — 只留触发"。
