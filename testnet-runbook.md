@@ -86,13 +86,22 @@
 - **docs(docs_dates 正文哈希)**:`run-miner`(12-15 → 12-16)、`sdk-references`(11-20 → 12-16)、`send-to-specific-miner`(12-02 → 12-16,示例 CLI 0.11.1 → 0.12.2)、`upgrade`(正文变,日期仍 12-14;逐句 diff 无差异);44 页。`docs_dates.py` 的 `fetch()` 加了 3 次重试(2 秒间隔)——当天网络 SSL 握手超时让整次扫描失败两次。
 - **S5**:自 12-16 05:00 起 `sv` 0 条;新 issue 见 tasks.md。**S6**:12-16、12-17 没有新的官方帖。
 
+## 2027-01-01(续)— 用户长期授权「以后都按你的建议来吧,不用询问我」:`TIP_FLOP` 0.12 → 0.40、`MAX_ESCROW` 50 → 5,000、`pick_miners.py` 按含超时的完成率排并扩到 16 个候选(自测 160 → 167 ALL OK,提交 7d1a726);守护进程 13:19 UTC 用新值重启;下一笔最早 01-02 11:18:55 UTC 之后
+
+- **授权**:汇报里我问「这三件都按建议改吗?」,用户答以后都按建议来、不用再问。从今天起这类建议(参数、脚本、升级、恢复)我直接做:先写测试 → 自测 → `/verify` → 提交 → 扫描后 push,汇报里写明做了什么和风险。安全约束和公平规则不放松。
+- **`TIP_FLOP=0.40`**(`agent_daily.sh`;era 仍 32):01-01 的 25 个块里 `forceOpen` 的 tip p10 0.25 / p50 0.36 / 最高 0.85,`timeout` p10 0.11 / p25 0.12 / p50 0.61;0.12 那笔 `timeout` 180 秒没进块,0.30 的 42 秒进了。0.40 在开通道的中位数之上、超时的中位数之下。`fee_room` = 余额 − 0.01 − 1.25 × (开通道费 + 恢复费 + 2 × 0.40)。
+- **`MAX_ESCROW=5000`**:faucet 的 `rolling24HourCapFlop` 已是 10,000(领水 = min(floor(2 × 上一笔之后已结算),10,000 − 过去 24 小时已领)),50 的上限只把每轮净得封在 50。顺序没变(领水卡着 → 先大额;有了结算 → 1.3 优先),大额 = `fee_room`:钱包 122.37、乘数 100 倍时 **118.485408**。整笔 escrow 会话期间锁住;失败时 `timeout` 退回,只亏手续费和两个 tip(约 3.1)。**我方只验证到 49.999999 → 领 99;更大的会话结算后记下领水金额**(预期 floor(2 × escrow))。
+- **`pick_miners.py`**:排序和三档门槛(0.95 / 0.90 / 0.80)改用含超时的完成率 — `doneRate24h`,索引没给就用 `outcomes24h` 的 settled / (settled + timeout),再没有才用 `successRate24h`;候选 6 → 16(`LIST`),每个运营者仍最多 2 台;`main()` 有 `__main__` 保护。起因:`successRate24h` 不算超时,几乎人人 1.00(m60.flopmesh.com 完成率 0.585 也是 1.00);12-31 选中的矿工 24 小时 155 笔里 19 次超时;01-01 早上六个候选全满。
+- **自测**:160 → 167 ALL OK(常量的 14 条检查先写、先红;选矿 7 条在假索引上跑)。ruff 通过,mypy 只有原有的 2 条(`pick_miners.py` 的 `integer`、`machines`)。
+- **守护进程**:12:55 UTC 停,13:19:10 UTC 重启;13:21:11 第一轮 `multiplier_high`(乘数 100,`fallback_paid` 2 / 3)。当天那一笔 11:18:55 UTC 已用,**下一笔最早 01-02 11:18:55 UTC 之后**,是新参数下的第一笔:escrow 约 118(空跑时 16 个候选里 5 个装得下:miner.flaffargue.xyz、m09.ambitiouslabs.duckdns.org、152-53-197-146.sslip.io、flop-miner-176-159-167-168.sslip.io、flop.ajpanda.com)。会话在跑时只看日志;失败先看 `rpc_log`;通道没被关掉就按下一节手动恢复(`FLOP_TIP` 从 0.50 起往高试:守护进程已经用过 0.40)。
+
 ## 2027-01-01 — 新一天 10:45 UTC:连续第二天会话失败(同样的 `UNCLASSIFIED`);守护进程的 timeout(tip 0.12)没进块,手动用 tip 0.30 退回(钱包 122.37);守护进程开始记录 CLI 的 RPC 日志行
 
 - **状态**:钱包 **122.36859683288819**、nonce 55、voucher 79.18170762、无未结通道。今天的尝试净 −2.6632。下一笔最早 01-02 11:18 UTC 之后。
 - **经过**:10:46:30 UTC `miners_full`(前 30 个候选里只有 2 个有空位);11:18:55 UTC 开 49.999999(romansoninvest-04,14b),矿工 ack 了,24 分 21 秒后 CLI 报 `SESSION_FAILED`("direct session failed; on-chain recovery failed",两个阶段 `UNCLASSIFIED`,recovery 停在初值 = SDK 的恢复在第一次读 finalized 状态就抛了异常,没发交易);12:19:24 UTC 守护进程发 `timeout`(tip 0.12)没进块("no block seen in 180 s"),id 进 `agent_recovered.txt`,不再重发;我停守护进程,`FLOP_TIP=0.30 FLOP_ERA=32 powershell -NoProfile -ExecutionPolicy Bypass -File E:/flop/channel_recover.ps1 -Call timeout -ChannelId 0x3724…`,12:28:27 UTC 进块(交易 `0xd4c4a13b…`,1.69206994574),escrow 退回;清空 `agent_channels.txt`,日志补一行 `recover`;12:47:57 UTC 重启守护进程。
 - **手动恢复的做法(01-01 起)**:守护进程自己发过一次没进块的通道,不会再发。停守护进程 → 看 `tip_percentiles` 一类的读数(今天 `timeout` 的 tip p50 是 0.61)→ `channel_recover.ps1` 的 `FLOP_TIP` 从 0.30 起往高试(没进块的交易不花钱;era 32,约 67 秒就知道结果)→ 确认通道 closed、余额回来 → 删 `agent_channels.txt` 那一行 → 日志补一行 `recover` → 起守护进程。`fallback_paid` 守护进程已经记过的不用再补。
 - **诊断**:公共 RPC 的 WebSocket 会掉线(只读监视器 24 分钟 621 次读、1 次掉线,`1006:: Abnormal Closure`,3 秒重连),SDK 的会话和恢复都不重试;形状吻合但未实证。**已改(提交 820b7d2)**:`cli_json` 把 CLI 输出里 `API-WS:` / `RPC-CORE:` 行另起一行打印(最后 6 条、去重、去时间戳、截到 160 字符),`spend_one` 作为 `rpc_log` 写进 `settled` / `failed` 行;`cli_json` 的输出只用换行结尾。自测 153 → 160 ALL OK。**会话在跑的时候不要从本机读链。**
-- **tip**:块又满了(30 个块 4,431 笔)。`forceOpen` 的 tip p10 0.25 / p50 0.36;`timeout` p10 0.11 / p25 0.12 / p50 0.61。`TIP_FLOP=0.12` 不够了,提不提等用户定。
+- **tip**:块又满了(30 个块 4,431 笔)。`forceOpen` 的 tip p10 0.25 / p50 0.36;`timeout` p10 0.11 / p25 0.12 / p50 0.61。`TIP_FLOP=0.12` 不够了;13:19 UTC 起提到 0.40(见上一节)。
 - **调试的坑**:手工 `source` 守护进程的函数后跑 `spend_one`,替身 `log` 要定义在 `source` **之后**,否则真 `log()` 把假的 `settled` 行写进真日志(01-01 12:35:38Z 发生过一次,已删)。最稳妥:不跑 `spend_one`,只跑纯函数。
 - **其余读数**:哨兵、docs(46 页)、黄皮书(D-0562)、npm(cli 0.15.1 / sdk 0.20.0)、releases.json 都没变;新 issue #4739–#4768(#4739:faucet 01-01 06:40:57 UTC 见底、07:46:55 UTC 多签补 3.85 亿;官方 X:给 2,042 台矿工退 4 天的净手续费 — 矿工侧);faucet 余额 3.63 亿、排队 149;链上 miners 50,817、验证者 657、`minerBlockRewardsPaid` 37,324,800(6 期)、乘数 89.8–100;WS 3/3;只读后端 503。
 
