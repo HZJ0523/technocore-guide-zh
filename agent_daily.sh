@@ -194,11 +194,33 @@ FALLBACK_MAX_PAID=3
 # the daemon's own timeout with 0.12 was not included within 180 s at 12:19:24 UTC, and the
 # same call with 0.30 landed in 42 s. A transaction signed for 32 blocks has about 67
 # seconds, so a tip below the market is not retried: it expires. 0.40 is above the median
-# of the opens and below the median of the timeouts. The lowest tips of the latest blocks
-# are read every day (block_tips.js); the percentiles say more than the lowest one, which
-# read 0.055 that day while the median was 0.36.
+# of the opens. The tips of the latest blocks are read every day with their percentiles
+# (block_tips.js): the lowest one read 0.055 that day while the median was 0.36, and the
+# timeouts carry more than the opens (see RECOVER_TIP).
 TIP_FLOP=0.40
 TIP_ERA=32
+# Tip of the two calls that close a channel the CLI left open, timeout and expireForceOpen
+# (2027-01-01). They share the pool with the timeouts of the whole network, and those carry
+# more than the opens: in 15 finalized blocks read at 14:13 UTC that day the tips of timeout
+# were 0.20 at the tenth percentile, 0.84 at the twenty-fifth, 0.87 at the median and 0.99 at
+# the seventy-fifth (0.11, 0.12, 0.61 and 0.98 in 25 blocks at 12:xx UTC), against 0.25, 0.25,
+# 0.36 and 0.48 for forceOpen. The daemon's timeout with a tip of 0.12 was not included
+# within 180 s at 12:19:24 UTC, and the channel stayed open until it was closed by hand
+# with 0.30. A channel is tried once, and since the ceiling rose to 5,000 the escrow of the
+# one session a day is the whole wallet, so the recovery is tipped above three quarters of
+# the timeouts of both readings. The open keeps TIP_FLOP.
+RECOVER_TIP=1.00
+# Seconds for which the CLI tries a read of the chain again when it throws, through a local
+# change in the SDK's direct-session-chain.js (FLOP_LOCAL_READ_RETRY; a reinstall of the CLI
+# removes it; the self-test runs that module and looks for it). On 31 December 2026 and
+# 1 January 2027 the one paid session a day ended the same way: an unclassified error in the
+# session and a recovery that stopped at its first read. Every read of a session throws at
+# once while the RPC's socket is down, the public RPC's socket dropped once in 24 minutes on
+# 1 January 2027 and was back three seconds later, and the SDK tries no read twice. 180
+# seconds leave room for a longer drop and are shorter than the lifetime of a channel (1,200
+# blocks, about 42 minutes). Only reads are tried again: a transaction is submitted once, as
+# before.
+READ_RETRY=180
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
 # 2026-12-03; after runtime 1014047 the forceOpen fee was 0.5365 (2026-12-04 07:47 UTC,
@@ -287,13 +309,13 @@ spendable() { python -I -c "import sys; sys.exit(0 if float(sys.argv[1]) - $RESE
 # 2026-12-05, agents whose grant went whole into the escrow could not pay the timeout and
 # their channels stayed locked (flop-labs/network#2793, #2856, #2867). Missing fees count
 # as unaffordable. Since 2026-12-07 fees above MAX_FEES pass when the room is at least
-# MIN_ESCROW plus FEE_SAFETY times MAX_FEES (see MAX_FEES). Since 2026-12-27 two tips
-# (TIP_FLOP) are held back with the fees, one for the open and one for the recovery; the
-# ceiling is still read on the fees alone.
+# MIN_ESCROW plus FEE_SAFETY times MAX_FEES (see MAX_FEES). Since 2026-12-27 the tips
+# are held back with the fees, one for the open (TIP_FLOP) and one for the recovery
+# (RECOVER_TIP since 2027-01-01); the ceiling is still read on the fees alone.
 fee_room() { python -I -c "import sys
 free, opening, recovery = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
 fees = opening + recovery
-room = free - 0.01 - $FEE_SAFETY * (fees + 2 * $TIP_FLOP)
+room = free - 0.01 - $FEE_SAFETY * (fees + $TIP_FLOP + $RECOVER_TIP)
 floor = $MIN_ESCROW if fees <= $MAX_FEES else $MIN_ESCROW + $FEE_SAFETY * $MAX_FEES
 print('%.6f' % room)
 sys.exit(0 if room >= floor else 1)" "${1:-0}" "${2:-1e9}" "${3:-1e9}"; }
@@ -623,7 +645,8 @@ for line in sys.stdin:
 # recovered at 0.68 of fee at 50x, 1.3 at 0.023 is not (1.36 against 1.3 at 100x). A
 # multiplier or a fee that was not read counts as too high.
 # Since 2026-12-27 the call is the one expired_channel names, timeout or expireForceOpen,
-# and it carries TIP_FLOP and is signed for TIP_ERA blocks (see TIP_FLOP): an untipped
+# and it carries a tip and is signed for TIP_ERA blocks: TIP_FLOP until 2027-01-01 and
+# RECOVER_TIP since (see RECOVER_TIP). An untipped
 # expireForceOpen was not included within 180 s that day, and the same call with the tip
 # was included at once.
 # A channel whose open landed after the CLI had given it up was closed here for the first
@@ -652,10 +675,10 @@ sys.exit(0 if multiplier <= $MAX_MULTIPLIER else (0 if float(sys.argv[2]) >= 3 *
       continue
     fi
     echo "$id" >> "$RECOVERED"
-    answer=$(FLOP_TIP=$TIP_FLOP FLOP_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/channel_recover.ps1" -Call "$call" -ChannelId "$id" 2>&1 | tr -d '\r' | grep -m1 '"ok"' | python -I -c "import json,sys
+    answer=$(FLOP_TIP=$RECOVER_TIP FLOP_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/channel_recover.ps1" -Call "$call" -ChannelId "$id" 2>&1 | tr -d '\r' | grep -m1 '"ok"' | python -I -c "import json,sys
 try: print(json.dumps({k: v for k, v in json.load(sys.stdin).items() if k in ('ok', 'code', 'at', 'txHash', 'message')}))
 except Exception: print('{\"code\": \"NO_OUTPUT\"}')")
-    log "{\"step\":\"recover\",\"channel\":\"$id\",\"call\":\"$call\",\"deadline\":$deadline,\"escrow\":$escrow,\"multiplier\":$mult,\"tip\":$TIP_FLOP,\"answer\":${answer:-null}}"
+    log "{\"step\":\"recover\",\"channel\":\"$id\",\"call\":\"$call\",\"deadline\":$deadline,\"escrow\":$escrow,\"multiplier\":$mult,\"tip\":$RECOVER_TIP,\"answer\":${answer:-null}}"
     case "$answer" in
       *'"ok": true'*)
         sent=1
@@ -713,7 +736,7 @@ spend_one() {
   for tries in 1 2 3; do
     # every transaction of the session carries the tip and the short lifetime of TIP_FLOP,
     # read by the SDK's transaction-signer.js (2026-12-27)
-    raw=$(FLOP_LOCAL_TIP=$TIP_FLOP FLOP_LOCAL_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" $short 2>&1 | tr -d '\r' | cli_json)
+    raw=$(FLOP_LOCAL_TIP=$TIP_FLOP FLOP_LOCAL_ERA=$TIP_ERA FLOP_LOCAL_READ_RETRY=$READ_RETRY powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" $short 2>&1 | tr -d '\r' | cli_json)
     # The first line is the CLI's answer, as before; the second holds the chain library's
     # logger lines (cli_json, 2027-01-01) and is only written to the log, as "rpc_log"
     # inside the line: what the RPC did during a session that failed is otherwise not recorded.
