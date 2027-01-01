@@ -24,7 +24,7 @@
 # extrinsic cost 0.15 FLOP in fees, against 0.02 for a force-open. So offers are left
 # to a manual run (spend_once.ps1 -Via offer) and this list is for force-opens only.
 #
-# Prints up to six lines: host|minimum escrow|miner account|session endpoint|model|force
+# Prints up to sixteen lines: host|minimum escrow|miner account|session endpoint|model|force
 # with at most two machines of one operator: on 2026-12-03 the four candidates were
 # m2/m5/m3/m6 of one operator, it stopped serving and all four sessions failed. A model
 # is named by its registry hash where one is known: the CLI can refuse a slug as ambiguous.
@@ -45,8 +45,8 @@ SHARED_SUFFIXES = {
     "sslip.io", "duckdns.org", "trycloudflare.com", "sytes.net", "ts.net", "nip.io",
     "loca.lt", "myddns.rocks", "dynamic-dns.net", "cloudns.org", "ddns.net",
 }
-# (accept rate, success rate, sessions opened in 24 h, sessions waiting): strict first,
-# then looser passes until six miners are found, so that a busy network still gives
+# (accept rate, done rate, sessions opened in 24 h, sessions waiting): strict first,
+# then looser passes until LIST miners are found, so that a busy network still gives
 # candidates. On 2026-12-03 the first two passes were empty at 02:06 UTC (the best success
 # rate was 0.81 while the network settled 14,171 sessions in six hours), held four
 # miners of one operator at about 02:22 UTC and had two above a 0.60 success rate at
@@ -55,9 +55,17 @@ SHARED_SUFFIXES = {
 # fee of 0.02 to 0.15 FLOP and the miner is skipped. About half of all sessions on the
 # network end in a timeout, so the last pass only asks for a miner that settles most of
 # the sessions it is offered, acknowledges them and is not far behind.
-PASSES = ((0.95, 0.85, 20, 10), (0.90, 0.75, 10, 40), (0.80, 0.50, 20, 150))
+PASSES = ((0.95, 0.95, 20, 10), (0.90, 0.90, 10, 40), (0.80, 0.80, 20, 150))
+# Since 2027-01-01 the second number of a pass is the done rate: the share of a miner's
+# sessions of the last 24 hours that settled and did not time out (doneRate24h of the index,
+# else settled of settled plus timeout in outcomes24h, else the success rate). The success
+# rate leaves timeouts out and read 1.00 for nearly every miner, 0.585 done on m60.flopmesh.com
+# included, so the order it gave was no order: on 2026-12-31 the one session a day went to a
+# miner at 0.88 and timed out. The list was six miners until that day; on the morning of
+# 2027-01-01 all six were fully reserved while two of the first thirty had room.
+LIST = 16
 # Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8): a session on a bigger model earns
-# more for the same tokens, so among miners of equal success rate the denser model comes
+# more for the same tokens, so among miners of equal done rate the denser model comes
 # first. G_n per token by model slug (2026-12-10; the index reports these slugs).
 MODEL_GN = {
     "qwen/qwen3-32b-fp8": 66, "qwen/qwen3.8-27b": 54,
@@ -91,6 +99,18 @@ def integer(value: object) -> int:
         return int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0
+
+
+def done_rate(m: dict[str, Any]) -> float:
+    # The share of the miner's sessions of the last 24 hours that settled and did not time
+    # out (see PASSES). An index that publishes none is read from its outcomes.
+    value = num(m.get("doneRate24h"), -1.0)
+    if value >= 0.0:
+        return value
+    outcomes = m.get("outcomes24h") or {}
+    settled = num(outcomes.get("settled"))
+    ended = settled + num(outcomes.get("timeout"))
+    return settled / ended if ended else num(m.get("successRate24h"))
 
 
 def operator(endpoint: str) -> str:
@@ -146,17 +166,17 @@ def pick(escrow: float, skip: set[str]) -> None:
         ok.append((m, endpoint, minimum, term))
 
     picked = []
-    for accept, success, opened, waiting in PASSES:
+    for accept, done, opened, waiting in PASSES:
         picked += [
             x
             for x in ok
             if x not in picked
             and num(x[0].get("acceptRate24h")) >= accept
-            and num(x[0].get("successRate24h")) >= success
+            and done_rate(x[0]) >= done
             and integer(x[0].get("opened24h")) >= opened
             and integer(x[0].get("waiting")) <= waiting
         ]
-        if len(picked) >= 6:
+        if len(picked) >= LIST:
             break
     def model_gn(item: tuple) -> float:
         m, _, _, term = item
@@ -165,7 +185,7 @@ def pick(escrow: float, skip: set[str]) -> None:
 
     picked.sort(
         key=lambda x: (
-            -round(num(x[0].get("successRate24h")), 2),
+            -round(done_rate(x[0]), 2),
             -model_gn(x),
             integer(x[0].get("waiting")),
             -integer(x[0].get("settled24h")),
@@ -177,7 +197,7 @@ def pick(escrow: float, skip: set[str]) -> None:
         machines[name] = machines.get(name, 0) + 1
         if machines[name] <= PER_OPERATOR:
             spread.append(item)
-        if len(spread) == 6:
+        if len(spread) == LIST:
             break
     for m, endpoint, minimum, term in spread:
         model = (term or {}).get("modelHash") or m.get("latestModel") or ""
@@ -186,4 +206,5 @@ def pick(escrow: float, skip: set[str]) -> None:
         print("|".join([host, "%.2f" % minimum, m["address"], endpoint, model, via]))
 
 
-main()
+if __name__ == "__main__":
+    main()

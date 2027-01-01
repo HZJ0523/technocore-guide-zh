@@ -84,26 +84,27 @@ check "spendable above minimum" "$(spendable 4.11 && echo yes || echo no)" "yes"
 check "spendable below reserve" "$(spendable 4.0 && echo yes || echo no)" "no"
 # since 2026-12-27 two tips (TIP_FLOP each) are held back with the fees: a transaction
 # without a tip is not included. The ceiling is still read on the fees alone. The numbers
-# are those of the earlier checks less 1.25 x 0.24: 20 - 0.01 - 1.25 x (1.4 + 0.24) = 17.94
-check "fee_room holds fees and tips back" "$(fee_room 20 0.5 0.9)" "17.940000"
+# are those of the earlier checks less 1.25 x 0.80 (two tips of 0.40 since 2027-01-01; two of 0.12 from
+# 2026-12-27 to then): 20 - 0.01 - 1.25 x (1.4 + 0.80) = 17.24
+check "fee_room holds fees and tips back" "$(fee_room 20 0.5 0.9)" "17.240000"
 check "fee_room enough for a session" "$(fee_room 20 0.5 0.9 >/dev/null && echo yes || echo no)" "yes"
 check "fee_room too small for a session" "$(fee_room 5 0.9 1.6 >/dev/null && echo yes || echo no)" "no"
 # a wallet left with about 9.6 FLOP after a failed session can still open one and so earn the
-# settled payment the faucet wants (2026-12-06): room 9.6 - 0.01 - 1.25 x (2.5 + 0.24) = 6.165
-check "fee_room lets a smaller session through" "$(fee_room 9.6 0.9 1.6)" "6.165000"
+# settled payment the faucet wants (2026-12-06): room 9.6 - 0.01 - 1.25 x (2.5 + 0.80) = 5.465
+check "fee_room lets a smaller session through" "$(fee_room 9.6 0.9 1.6)" "5.465000"
 check "fee_room without fees is unaffordable" "$(fee_room 20 >/dev/null && echo yes || echo no)" "no"
 check "fee_room refuses fees above the ceiling on a small balance" "$(fee_room 9.6 1.4 1.3 >/dev/null && echo yes || echo no)" "no"
 # above the ceiling a session is opened only when losing its fees still leaves a 3.5-FLOP
 # session at the ceiling (2026-12-07): the room must then be at least 3.5 + 1.25 x 2.6
-check "fee_room lets a full grant pay fees above the ceiling" "$(fee_room 20 2.0 1.0)" "15.940000"
+check "fee_room lets a full grant pay fees above the ceiling" "$(fee_room 20 2.0 1.0)" "15.240000"
 check "fee_room refuses 211x even on a full grant" "$(fee_room 12.1767238206876676 1.7623334966214175 3.0920581451000997 >/dev/null && echo yes || echo no)" "no"
 # the claim gate on the numbers of 2026-12-06 00:38 UTC (room 9.03), 2026-12-05 23:26 UTC
 # (fees 2.65, room 8.85; refused by the ceiling until 2026-12-07), 2026-12-06 01:30 UTC (fees
 # 3.69, room 7.55; the same) and 2026-12-06 04:23 UTC (fees 4.85, room 6.10; too much),
 # each less the two tips held back since 2026-12-27
-check "claim_room lets a claim through at 95x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.8740513221950523,"recoverFee":1.6363269995533436}' 2>/dev/null)" "8.728751"
-check "claim_room lets a claim through at 115x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.9411395074684251,"recoverFee":1.709041247754791}' 2>/dev/null)" "8.553998"
-check "claim_room lets a claim through at 161x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890922909225,"recoverFee":2.386527029833978}' 2>/dev/null)" "7.248079"
+check "claim_room lets a claim through at 95x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.8740513221950523,"recoverFee":1.6363269995533436}' 2>/dev/null)" "8.028751"
+check "claim_room lets a claim through at 115x" "$(claim_room '{"free":2.1767238206876676,"openFee":0.9411395074684251,"recoverFee":1.709041247754791}' 2>/dev/null)" "7.853998"
+check "claim_room lets a claim through at 161x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.3083890922909225,"recoverFee":2.386527029833978}' 2>/dev/null)" "6.548079"
 check "claim_room waits at 211x" "$(claim_room '{"free":2.1767238206876676,"openFee":1.7623334966214175,"recoverFee":3.0920581451000997}' >/dev/null && echo yes || echo no)" "no"
 check "claim_room without a balance waits" "$(claim_room '{}' >/dev/null && echo yes || echo no)" "no"
 # the faucet takes claims asynchronously since 2026-12-09: only an answer that carries a paid
@@ -181,10 +182,10 @@ check "refill_blocked passes after a settlement since the grant" "$(refill_block
 rm -f "$GRANTED"
 check "refill_blocked passes without the time of the grant" "$(refill_blocked; echo $?)" "1"
 printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
-pick_miners() { case "$1" in 49.999999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
+pick_miners() { case "$1" in 90.008359) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
 state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.0458,"recoverFee":0.0682,"mult":4.5}'; }
 : > "$LOG"; plan_session >/dev/null
-check "plan_session plans the large size first while the grant is blocked" "$? $ESCROW $FALLBACK" "0 49.999999 "
+check "plan_session plans the large size first while the grant is blocked" "$? $ESCROW $FALLBACK" "0 90.008359 "
 printf '{"ts": "%s", "step": "spend", "result": "settled", "channel": "0xaaaa"}\n' "$an_hour_ago" > "$LOG"; plan_session >/dev/null
 check "plan_session plans the small size first once a session settled" "$? $ESCROW" "0 1.299999"
 pick_miners() { case "$1" in 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
@@ -195,10 +196,10 @@ check "plan_session falls back to the small size when no miner takes the large o
 # FALLBACK_MULTIPLIER
 state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.15,"recoverFee":0.23,"mult":17}'; }
 plan_session >/dev/null
-check "plan_session takes the small size for nothing at 17x" "$? $ESCROW" "3 49.999999"
-pick_miners() { case "$1" in 49.999999) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
+check "plan_session takes the small size for nothing at 17x" "$? $ESCROW" "3 89.675859"
+pick_miners() { case "$1" in 89.675859|88.726359|88.738734|88.455109|87.324425) echo "edge-53.f.tensormesh.app|9.00|5GbT|https://edge-53.f.tensormesh.app|qwen/qwen3-14b|force" ;; 1.299999) echo "m10.flopmesh.com|0.98|5H6P|https://m10.flopmesh.com|0x4f8f|offer" ;; esac; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 17x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+check "plan_session plans the one session a day at 17x" "$? $ESCROW $FALLBACK" "0 89.675859 1"
 check "fallback_used before any try" "$(fallback_used)" "0"
 printf '{"ts": "%s", "step": "spend", "result": "fallback_try", "escrow": "49.999999"}\n' "$an_hour_ago" > "$LOG"
 check "fallback_used counts a try of the last day" "$(fallback_used)" "1"
@@ -211,7 +212,7 @@ check "fallback_used leaves an old try out" "$(fallback_used)" "0"
 printf '{"ts": "%s", "step": "spend", "result": "fallback_try"}\n{"ts": "%s", "step": "spend", "result": "fallback_unused"}\n' "$an_hour_ago" "$an_hour_ago" > "$LOG"
 check "fallback_used takes back a try that cost nothing" "$(fallback_used)" "0"
 plan_session >/dev/null
-check "plan_session plans the session a day again after a try that cost nothing" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+check "plan_session plans the session a day again after a try that cost nothing" "$? $ESCROW $FALLBACK" "0 89.675859 1"
 printf '{"ts": "%s", "step": "spend", "result": "fallback_unused"}\n' "$an_hour_ago" > "$LOG"
 check "fallback_used stays at zero for a take-back without its try" "$(fallback_used)" "0"
 printf '{"ts": "%s", "step": "spend", "result": "fallback_try"}\n' "$an_hour_ago" > "$LOG"
@@ -221,22 +222,23 @@ check "plan_session waits at 17x after a settlement since the grant" "$? $ESCROW
 : > "$LOG"
 state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014049","openFee":0.4576,"recoverFee":0.682,"mult":25}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 25x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+check "plan_session plans the one session a day at 25x" "$? $ESCROW $FALLBACK" "0 88.726359 1"
 # up to the runtime's own cap (2026-12-19, evening: the local copy of the SDK was raised
 # from its 50x): fees 1.13 at 49.9x, 1.36 at 60x and 2.26 at 100x, so the wallet of that
-# day after its grant carries the large session: the balance here leaves room for the
-# ceiling of 50 (MAX_ESCROW since 2026-12-20; it was 19.99 the evening before), and the
-# faucet pays twice the escrow; above the level nothing is planned
+# day after its grant carries the large session. The ceiling was 50 from 2026-12-20 (19.99
+# the evening before); since 2027-01-01 it is 5,000, because the faucet's cap of 100 in 24
+# hours rose to 10,000, and the balance less its fees is the large session at every
+# multiplier up to FALLBACK_MULTIPLIER
 : > "$LOG"; printf '%s\n' "$(date -u -d '2 hours ago' '+%s')" > "$GRANTED"
 state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.4519,"recoverFee":0.6778,"mult":49.9}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 49.9x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+check "plan_session plans the one session a day at 49.9x" "$? $ESCROW $FALLBACK" "0 88.738734 1"
 state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.543,"recoverFee":0.8136,"mult":60}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 60x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+check "plan_session plans the one session a day at 60x" "$? $ESCROW $FALLBACK" "0 88.455109 1"
 state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100}'; }
 plan_session >/dev/null
-check "plan_session plans the one session a day at 100x" "$? $ESCROW $FALLBACK" "0 49.999999 1"
+check "plan_session plans the one session a day at 100x" "$? $ESCROW $FALLBACK" "0 87.324425 1"
 state() { echo '{"free":91.16086044511478,"lag":1,"spec":"1014057","openFee":0.9048929110859202,"recoverFee":1.3562544457,"mult":100.01}'; }
 plan_session >/dev/null
 check "plan_session waits above FALLBACK_MULTIPLIER" "$? $ESCROW" "4 "
@@ -585,6 +587,45 @@ check "fit_candidates drops a full miner" "$(fit_candidates "$cands" '{"miner":"
 check "fit_candidates says NONE when every miner is full" "$(fit_candidates "$cands" '{"miner":"5HHA","fits":false,"reason":"fully_reserved"}')" "NONE"
 fit_candidates "$cands" '' > /dev/null 2>&1; check "fit_candidates exits 3 when the read did not answer" "$?" "3"
 check "fit_candidates output carries no carriage return" "$(fit_candidates "$cands" "$capread" | od -An -c | grep -c '\\r')" "0"
+# pick_miners.py on faked indexes (2027-01-01). The success rate the list used to be ordered
+# by leaves timeouts out: nearly every miner reads 1.00, so on 31 December 2026 the one
+# session a day went to a miner that had timed out on 19 of its 155 sessions, and the six
+# miners of the list were all full on the morning of 1 January. The done rate (settled of
+# settled plus timeout in 24 h) decides the order and keeps out what times out often, and up
+# to sixteen miners are listed. The module is loaded with its main guarded, so nothing is read
+# from the network here: get() is replaced and the two indexes are faked.
+pick_order() { python -I -B -X utf8 - "$1" <<'PY'
+import contextlib, importlib.util, io, json, sys
+rows = json.loads(sys.argv[1])
+spec = importlib.util.spec_from_file_location("pick_miners", "pick_miners.py")
+pm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pm)
+pm.get = lambda url, timeout: {"miners": rows} if url == pm.OUTCOMES else {"data": []}
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    pm.pick(50.0, set())
+print(' '.join(line.split('|')[0] for line in buf.getvalue().splitlines()))
+PY
+}
+pick_row() { python -I -B -c "
+import json,sys
+# host, done rate (doneRate24h; '' when the index gives none), sessions settled in 24 h, timeouts in 24 h
+host, done, settled, timeout = sys.argv[1].split(',')
+settled, timeout = int(settled), int(timeout)
+row = {'address': '5FAKE' + host, 'endpoint': 'https://' + host, 'status': 'settling', 'lastSettledMin': 1, 'acceptRate24h': 1,
+       'successRate24h': 1, 'opened24h': max(20, settled + timeout), 'waiting': 0, 'settled24h': settled, 'latestModel': 'qwen/qwen3-4b',
+       'outcomes24h': {'settled': settled, 'timeout': timeout, 'noack': 0}}
+if done: row['doneRate24h'] = float(done)
+print(json.dumps(row))" "$1"; }
+pick_rows() { local out='[' first=1 r; for r in "$@"; do r=$(pick_row $r); [ -n "$first" ] && first= || out+=,; out+="$r"; done; printf '%s]' "$out"; }
+check "pick_miners.py puts the miner without timeouts before one that times out" "$(pick_order "$(pick_rows a.slow.test,0.88,136,19 b.clean.test,1.0,28,0)")" "b.clean.test a.slow.test"
+check "pick_miners.py keeps out a miner that times out on two sessions in five" "$(pick_order "$(pick_rows m60.flopmesh.com,0.6,86,61)")" ""
+check "pick_miners.py orders by the done rate and keeps out what is below 0.80" "$(pick_order "$(pick_rows a.test,0.94,100,6 b.test,0.86,60,10 c.test,0.99,400,4 d.test,0.75,40,13)")" "c.test a.test b.test"
+check "pick_miners.py reads the done rate from the outcomes when the index gives none" "$(pick_order "$(pick_rows a.half.test,,10,10 b.whole.test,,20,0)")" "b.whole.test"
+check "pick_miners.py lists sixteen miners" "$(pick_order "$(pick_rows m01.o01.test,1.0,40,0 m01.o02.test,1.0,40,0 m01.o03.test,1.0,40,0 m01.o04.test,1.0,40,0 m01.o05.test,1.0,40,0 m01.o06.test,1.0,40,0 m01.o07.test,1.0,40,0 m01.o08.test,1.0,40,0 m01.o09.test,1.0,40,0 m01.o10.test,1.0,40,0 m01.o11.test,1.0,40,0 m01.o12.test,1.0,40,0 m01.o13.test,1.0,40,0 m01.o14.test,1.0,40,0 m01.o15.test,1.0,40,0 m01.o16.test,1.0,40,0 m01.o17.test,1.0,40,0)")" "m01.o01.test m01.o02.test m01.o03.test m01.o04.test m01.o05.test m01.o06.test m01.o07.test m01.o08.test m01.o09.test m01.o10.test m01.o11.test m01.o12.test m01.o13.test m01.o14.test m01.o15.test m01.o16.test"
+check "pick_miners.py keeps at most two machines of one operator" "$(pick_order "$(pick_rows m1.one.test,1.0,30,0 m2.one.test,1.0,20,0 m3.one.test,1.0,10,0)")" "m1.one.test m2.one.test"
+check "pick_miners.py leaves no bytecode cache behind" "$([ -d __pycache__ ] && echo yes || echo no)" "no"
+
 sleep 300 &
 SP=$!
 echo "$SP" > "$LOCK"

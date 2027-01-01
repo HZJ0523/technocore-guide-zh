@@ -67,7 +67,19 @@ RECOVERED="$ROOT/agent_recovered.txt"
 # balance can carry. The fees of a session do not depend on its escrow; what does grow with
 # it is the amount locked while the session runs, and for some twenty minutes when the miner
 # does not serve and the channel has to be timed out.
-MAX_ESCROW=50
+# From 2027-01-01 the ceiling is 5,000, on the wallet owner's standing word that day to
+# follow the recommendations without asking. The faucet's rolling 24-hour cap for an agent
+# rose from 100 to 10,000 after the reading of 30 December 2026 01:38 UTC and by that of
+# 31 December 08:05 UTC (its /limits: rolling24HourCapFlop; refillSpendMultiplier is still
+# 2), so a grant is the double of the escrow settled since the previous grant, up to what is
+# left of 10,000 in the previous 24 hours, and a cycle gains its settled spend up to 5,000.
+# Our own grants confirm the doubling up to 99 (49.999999 was paid 99 on 30 December); the
+# first session above that size shows whether it holds further up. fee_room keeps the
+# session to what the balance can carry after its fees and two tips, so the large session is
+# the whole wallet less those: what is locked while it runs is the whole wallet, and for
+# about twenty minutes longer when the miner does not serve and the channel has to be timed
+# out. The fees of a session that is not served do not depend on the escrow.
+MAX_ESCROW=5000
 # Since 2026-12-09 a voucher is min(escrow, G_n x 2e-8 FLOP): the escrow is only a cap, and
 # what earns is the compute a session buys. Several small sessions therefore earn more than
 # one large one, because every session's G_n adds up. 1.3 FLOP is the smallest published
@@ -175,7 +187,17 @@ FALLBACK_MAX_PAID=3
 # The session gets the tip through FLOP_LOCAL_TIP, read by a local change in the SDK's
 # transaction-signer.js (a reinstall of the CLI removes it; the self-test runs that module
 # and looks for it).
-TIP_FLOP=0.12
+# From 2027-01-01 the tip is 0.40, on the wallet owner's standing word that day to follow
+# the recommendations without asking. After the runtime moved to 1014062 the blocks filled
+# again and the tips rose: in 25 finalized blocks that day forceOpen carried 0.25 at the
+# tenth percentile and 0.36 at the median (0.85 at most), and timeout 0.11, 0.12 and 0.61;
+# the daemon's own timeout with 0.12 was not included within 180 s at 12:19:24 UTC, and the
+# same call with 0.30 landed in 42 s. A transaction signed for 32 blocks has about 67
+# seconds, so a tip below the market is not retried: it expires. 0.40 is above the median
+# of the opens and below the median of the timeouts. The lowest tips of the latest blocks
+# are read every day (block_tips.js); the percentiles say more than the lowest one, which
+# read 0.055 that day while the median was 0.36.
+TIP_FLOP=0.40
 TIP_ERA=32
 # FLOP held back when deciding whether an earlier grant is still unspent (spendable). It
 # was the fee reserve until 2026-12-05: 0.10 covered the 0.02 to 0.075 fees seen through
