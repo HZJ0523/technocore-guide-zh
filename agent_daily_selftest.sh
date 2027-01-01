@@ -30,10 +30,50 @@ check "field null" "$(field channel "$n")" ""
 # included: at 14:05 UTC that day a line with a brace came first, the answer read as
 # NO_OUTPUT and the channel the CLI named was not remembered.
 check "cli_json reads a pretty-printed answer" "$(printf '%s\n' '{' '  "ok": false,' '  "channel": "0xaaaa"' '}' | cli_json)" '{"ok": false, "channel": "0xaaaa"}'
-check "cli_json reads an answer after a logger line" "$(printf '%s\n' '2026-12-27 22:00:37          API-WS: disconnected from wss://testnet.flop.network: 1006:: Abnormal Closure' '{' '  "ok": false,' '  "channel": "0xaaaa",' '  "diagnostics": {' '    "failure": {"stage": "acknowledgement"}' '  }' '}' | cli_json)" '{"ok": false, "channel": "0xaaaa", "diagnostics": {"failure": {"stage": "acknowledgement"}}}'
-check "cli_json leaves out text with braces before and after the answer" "$(printf '%s\n' 'error {"code":1}' '{' '  "ok": false,' '  "message": "a } b",' '  "channel": "0xaaaa"' '}' '2026-12-27 22:00:37   RPC-CORE: call {"id":2} failed' | cli_json)" '{"ok": false, "message": "a } b", "channel": "0xaaaa"}'
+check "cli_json reads an answer after a logger line" "$(printf '%s\n' '2026-12-27 22:00:37          API-WS: disconnected from wss://testnet.flop.network: 1006:: Abnormal Closure' '{' '  "ok": false,' '  "channel": "0xaaaa",' '  "diagnostics": {' '    "failure": {"stage": "acknowledgement"}' '  }' '}' | cli_json)" $'{"ok": false, "channel": "0xaaaa", "diagnostics": {"failure": {"stage": "acknowledgement"}}}\n{"rpc_log": ["API-WS: disconnected from wss://testnet.flop.network: 1006:: Abnormal Closure"]}'
+check "cli_json leaves text with braces out of the answer and keeps the logger line apart" "$(printf '%s\n' 'error {"code":1}' '{' '  "ok": false,' '  "message": "a } b",' '  "channel": "0xaaaa"' '}' '2026-12-27 22:00:37   RPC-CORE: call {"id":2} failed' | cli_json)" $'{"ok": false, "message": "a } b", "channel": "0xaaaa"}\n{"rpc_log": ["RPC-CORE: call {\\"id\\":2} failed"]}'
 check "cli_json reads a compact answer" "$(printf '%s\n' '{"ok":true,"settle_tx":"0x11"}' | cli_json)" '{"ok": true, "settle_tx": "0x11"}'
 check "cli_json reports text without an object" "$(printf '%s\n' 'nothing here' | cli_json)" '{"code": "NO_OUTPUT", "message": "nothing here\n"}'
+# The chain library's logger lines (API-WS, RPC-CORE) say what the RPC did while the CLI
+# ran (2027-01-01: two sessions failed with an unclassified error and a recovery that did not
+# get past its first read; a read-only monitor saw the public WebSocket drop once in 24
+# minutes). cli_json prints them as a second line so that spend_one can write them to the log
+# next to the answer; ordinary text is still left out.
+check "cli_json keeps no other text" "$(printf '%s\n' '2027-01-01 12:00:00   logger: WebSocket is not connected' '{"ok":false}' | cli_json)" '{"ok": false}'
+check "cli_json reads the logger line without a timestamp" "$(printf '%s\n' '{"ok":false}' '  API-WS: connected' | cli_json)" $'{"ok": false}\n{"rpc_log": ["API-WS: connected"]}'
+many='{"ok":false,"channel":null}'
+for n in 1 2 3 4 5 6 7; do many+=$'\n2027-01-01 12:00:00          RPC-CORE: storage '$n; done
+many+=$'\n2027-01-01 12:00:01          RPC-CORE: long '"$(printf 'x%.0s' $(seq 1 200))"
+check "cli_json keeps the last six logger lines, each cut to 160 characters" "$(printf '%s\n' "$many" | cli_json | sed -n 2p)" '{"rpc_log": ["RPC-CORE: storage 3", "RPC-CORE: storage 4", "RPC-CORE: storage 5", "RPC-CORE: storage 6", "RPC-CORE: storage 7", "RPC-CORE: long '"$(printf 'x%.0s' $(seq 1 145))"'"]}'
+check "cli_json names a logger line once however often it repeats" "$(printf '%s\n' '{"ok":false}' 'API-WS: disconnected' 'API-WS: disconnected' 'API-WS: connected' 'API-WS: disconnected' | cli_json | sed -n 2p)" '{"rpc_log": ["API-WS: disconnected", "API-WS: connected"]}'
+# spend_one writes those lines next to its own; the answer itself is what it was, so every
+# decision below is taken as before (the refusal on chain still ends the run at once)
+ws_line='2027-01-01 12:06:44          API-WS: disconnected from wss://testnet.flop.network: 1006:: Abnormal Closure'
+refused='{"ok":false,"code":"SESSION_FAILED","message":"computeChannel.OfferNonceUsed: already accepted.","channel":null,"recovery":"no channel reported"}'
+out=$( f=$(mktemp -u /tmp/agent_selftest_rpc.XXXXXX); : > "$f"
+  powershell() { echo "$ws_line"; echo "$refused"; }
+  log() { echo "$1" >> "$f"; }; sleep() { :; }
+  spend_one 1.3 5HHA https://m23.flopmesh.com qwen/qwen3-14b offer; echo "rc=$?"
+  echo "lines=$(wc -l < "$f") same=$([ "$(cat "$f")" = '{"step":"spend","result":"failed","miner":"5HHA","via":"offer","escrow":1.3,"try":1,"answer":{"ok": false, "code": "SESSION_FAILED", "message": "computeChannel.OfferNonceUsed: already accepted.", "channel": null, "recovery": "no channel reported"},"rpc_log": ["API-WS: disconnected from wss://testnet.flop.network: 1006:: Abnormal Closure"]}' ] && echo 1 || echo 0) crs=$(tr -cd '\r' < "$f" | wc -c)"
+  # the same through the real log(): the line must parse
+  : > "$LOG"; log() { python -I -c "import json,sys,datetime
+print(json.dumps({'ts':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),**json.loads(sys.argv[1])}))" "$1" >> "$LOG"; }
+  spend_one 1.3 5HHA https://m23.flopmesh.com qwen/qwen3-14b offer; echo "real=$(python -I -c "import json,sys
+rows=[json.loads(l) for l in open(sys.argv[1],encoding='utf-8') if l.strip()]
+print(len(rows), rows[-1]['result'], len(rows[-1]['rpc_log']))" "$LOG" 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  rm -f "$f" )
+check "spend_one writes the RPC logger lines after the answer of a failed session" "$out" $'rc=1\nlines=1 same=1 crs=0\nreal=1 failed 1 '
+# Python's print ends a line with a carriage return and a line feed on Windows; a carriage
+# return inside a line of the log is hard to see and hard to grep
+check "cli_json ends its lines with a line feed only" "$(printf '%s\n' '{"ok":false}' 'API-WS: x' | cli_json | tr -cd '\r' | wc -c)" "0"
+out=$( f=$(mktemp -u /tmp/agent_selftest_rpc.XXXXXX); : > "$f"
+  powershell() { echo '{"ok":true,"settle_tx":"0x11","channel":"0xaaaa"}'; }
+  log() { echo "$1" >> "$f"; }; sleep() { :; }
+  spend_one 1.3 5HHA https://m23.flopmesh.com qwen/qwen3-14b offer; echo "rc=$?"
+  echo "as_before=$([ "$(cat "$f")" = '{"step":"spend","result":"settled","miner":"5HHA","via":"offer","escrow":1.3,"channel":"0xaaaa","settle_tx":"0x11"}' ] && echo 1 || echo 0)"; rm -f "$f" )
+check "spend_one writes a settled line as before when the CLI printed no logger line" "$out" $'rc=0\nas_before=1'
+
+
 
 set_pending 1700000000000
 check "pending nonce stored" "$(pending_nonce)" "1700000000000"

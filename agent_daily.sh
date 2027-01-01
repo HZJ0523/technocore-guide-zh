@@ -223,6 +223,12 @@ except Exception: print('')" "$1" "$2"; }
 # object that starts a line and parses; text without one is reported as NO_OUTPUT with its
 # tail (2026-12-27, 14:05 UTC: a line with a brace came first, the first brace to the last
 # was read as the answer, and the channel the CLI named was not remembered).
+# Since 2027-01-01 the chain library's logger lines (API-WS, RPC-CORE) that came with the
+# output are printed as a second line, {"rpc_log": [...]}, when there are any: the last six
+# distinct ones, each without its timestamp and cut to 160 characters. On that day two
+# sessions failed with an unclassified error and a recovery that stopped at its first read,
+# and the only record of what the RPC did was in these lines, which were thrown away.
+# spend_one writes them next to its own line; the answer on the first line is unchanged.
 cli_json() { python -I -c "import json,re,sys
 t=sys.stdin.read()
 starts=[m.start() for m in re.finditer(r'(?m)^\{', t)][-6:]
@@ -235,7 +241,13 @@ for j in reversed(ends):
             except Exception: continue
             if isinstance(o,dict): obj=o; break
     if obj is not None: break
-print(json.dumps(obj) if obj is not None else json.dumps({'code':'NO_OUTPUT','message':t[-600:]}))"; }
+line=json.dumps(obj) if obj is not None else json.dumps({'code':'NO_OUTPUT','message':t[-600:]})
+rpc=[]
+for m in re.finditer(r'(?m)^[ \t]*(?:\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d[ \t]+)?((?:API-WS|RPC-[A-Z]+):.*)$', t):
+    s=' '.join(m.group(1).split())[:160]
+    if s not in rpc: rpc.append(s)
+if rpc: line+='\n'+json.dumps({'rpc_log': rpc[-6:]})
+sys.stdout.buffer.write((line+'\n').encode())"; }
 now_ms() { python -I -c "import time; print(int(time.time()*1000))"; }
 # state: wallet balance, finalized lag, the chain's fee multiplier and the fees of an open
 # and of a recovery, as JSON; {} when the RPC does not answer
@@ -674,17 +686,21 @@ sweep_open() {
 # above the fee ceiling (2026-12-19) is opened with it: its purpose is the grant that a
 # settlement unlocks, and the voucher of either prompt is negligible next to that.
 spend_one() {
-  local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome look short=
+  local escrow="$1" miner="$2" endpoint="$3" model="$4" via="$5" out tries outcome look short= raw rpc
   [ "${6:-}" = short ] && short=-ShortPrompt
   for tries in 1 2 3; do
     # every transaction of the session carries the tip and the short lifetime of TIP_FLOP,
     # read by the SDK's transaction-signer.js (2026-12-27)
-    out=$(FLOP_LOCAL_TIP=$TIP_FLOP FLOP_LOCAL_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" $short 2>&1 | tr -d '\r' | cli_json)
+    raw=$(FLOP_LOCAL_TIP=$TIP_FLOP FLOP_LOCAL_ERA=$TIP_ERA powershell -NoProfile -ExecutionPolicy Bypass -File "$ROOT/spend_once.ps1" -Miner "$miner" -Endpoint "$endpoint" -Model "$model" -MaxFlop "$escrow" -Via "$via" $short 2>&1 | tr -d '\r' | cli_json)
+    # The first line is the CLI's answer, as before; the second holds the chain library's
+    # logger lines (cli_json, 2027-01-01) and is only written to the log, as "rpc_log"
+    # inside the line: what the RPC did during a session that failed is otherwise not recorded.
+    out=$(echo "$raw" | sed -n 1p); rpc=$(echo "$raw" | sed -n 2p); rpc=${rpc#\{}; rpc=${rpc%\}}
     if [ -n "$(field settle_tx "$out")" ]; then
-      log "{\"step\":\"spend\",\"result\":\"settled\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"channel\":\"$(field channel "$out")\",\"settle_tx\":\"$(field settle_tx "$out")\"}"
+      log "{\"step\":\"spend\",\"result\":\"settled\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"channel\":\"$(field channel "$out")\",\"settle_tx\":\"$(field settle_tx "$out")\"${rpc:+,$rpc}}"
       return 0
     fi
-    log "{\"step\":\"spend\",\"result\":\"failed\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"try\":$tries,\"answer\":$out}"
+    log "{\"step\":\"spend\",\"result\":\"failed\",\"miner\":\"$miner\",\"via\":\"$via\",\"escrow\":$escrow,\"try\":$tries,\"answer\":$out${rpc:+,$rpc}}"
     # The chain refused the open because the miner had no room, and the fee is gone: the
     # miner is not asked again in this run.
     case "$out" in *MinerCapacityFullyReserved*) SKIP="$SKIP $miner" ;; esac
