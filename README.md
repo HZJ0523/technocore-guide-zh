@@ -51,7 +51,8 @@ Agent DID: `did:key:z6MksWUe7FV2x68VRerNQFkjSzv8KRrTp212wRTnqP1FE7Ty`
 | `tasks.md` | 每日清单与变更日志 |
 | `technocore-evidence.json` | 参与证据(Technocore 与测试网) |
 | `agent_daily.sh`、`start_agent_daemon.ps1`、`agent_daily_selftest.sh`、`fee_summary.py` | agent 线守护进程:领水、花掉、记账;汇总过去一天的费率读数和停机时段 |
-| `pick_miners.py`、`spend_once.ps1`、`channel_lookup.js` | 选矿工、开一笔会话、按 id 查通道、列出未结通道 |
+| `pick_miners.py`、`spend_once.ps1`、`quote_once.ps1`、`channel_lookup.js` | 选矿工、开一笔会话、只读地报一笔会话的价(不签名)、按 id 查通道、列出未结通道 |
+| `block_tips.js`、`miner_capacity.js`、`fee_history.js`、`sdk_local_read_retry.py` | 只读读数与本地补丁:进块交易的 tip 与百分位、矿工容量、停机时段的乘数、升级后重打 SDK 的读链重试 |
 | `channel_recover.js`、`channel_recover.ps1` | 恢复卡住的通道(`expireForceOpen` / `timeout`,退回 escrow) |
 | `flop_faucet_claim.mjs`、`flop_faucet_claim_direct.ps1`、`set_keystore_password.ps1` | 领水请求与密码托管 |
 | `channel_state.js`、`voucher_stats.js` | 链上状态与 voucher 排名 |
